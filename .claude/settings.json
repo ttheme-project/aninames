@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit*)",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; gate=\"$root/.claude/hooks/pre-commit\"; [ -x \"$gate\" ] || gate=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.claude/hooks/pre-commit\"; [ -x \"$gate\" ] || exit 0; out=$(cd \"$root\" && \"$gate\" 2>&1) || { printf '%s\\n' \"$out\" | tail -n 150 >&2; exit 2; }",
+            "timeout": 600,
+            "statusMessage": "커밋 관문"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -20,7 +20,7 @@ All dev commands are mise tasks; package.json has no scripts. The toolchain is b
 - `mise run probe [size]` — search a frozen sample (`tests/probe.json`, made on first run; delete it to draw a new one) of works and characters in three popularity bands by forms of their own names (Japanese, kana, romaji, swapped, short vowels, one-letter typo, first two letters swapped, Korean, Korean initials, Korean typed on an English keyboard; a character also by its name and its best known work's title, in Japanese, by the given name in romaji and in Korean) and Korean Wikipedia spellings with the `kowiki` layer held out; reports first %, MRR and query counts, names several entities share apart, and for a work how much of its family that holds the query is in the first ten
 - `mise run silver` — hide the external ids that join characters across sources, attach them to Bangumi by name alone, and report pairwise recall and precision against them
 - `mise run han` — rebuild `src/han.txt` from Unicode's Unihan and OpenCC's shinjitai table
-- `mise run ci` — lint + typecheck (the client also alone, against Node's types) + tests
+- `mise run ci` — lint + typecheck (the client also alone, against Node's types) + tests; `.claude/hooks/pre-commit` runs it on `git commit`.
 
 ## Pipeline
 
