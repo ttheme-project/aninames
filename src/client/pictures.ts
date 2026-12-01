@@ -63,6 +63,8 @@ const TMDB_IMAGES = 'https://image.tmdb.org/t/p'
 
 const TMDB_FILE = /^\/\w+\.(?:jpg|png)$/
 
+const TMDB_WIDTHS = [92, 185, 300, 780, 1280]
+
 const ANILIST_API = 'https://graphql.anilist.co'
 
 const ANILIST_FILE = /^https:\/\/s4\.anilist\.co\/file\/anilistcdn\/[\w./-]+$/
@@ -81,7 +83,18 @@ const IGDB_SLUG = /^[a-z0-9]+(?:-+[a-z0-9]+)*$/
 
 const IGDB_IMAGE = /^[a-z0-9]+$/
 
+const IGDB_SIZES: readonly (readonly [string, number])[] = [
+  ['cover_small_2x', 180],
+  ['cover_big_2x', 528],
+  ['720p', 1280],
+  ['1080p', 1920],
+]
+
 const BANGUMI_API = 'https://api.bgm.tv/v0'
+
+const BANGUMI_COVER = /^(https:\/\/lain\.bgm\.tv)\/(pic\/cover\/l\/[\w./-]+)$/
+
+const BANGUMI_WIDTHS = [100, 200, 400, 800]
 
 const NO_PICTURE = 'no_icon'
 
@@ -229,7 +242,7 @@ export function liveCover(id: number, how: Reach, size: 'large' | 'common' = 'la
 function tmdbArt(file: string): KeyArt {
   return {
     src: `${TMDB_IMAGES}/w1280${file}`,
-    srcset: `${TMDB_IMAGES}/w300${file} 300w, ${TMDB_IMAGES}/w780${file} 780w, ${TMDB_IMAGES}/w1280${file} 1280w`,
+    srcset: TMDB_WIDTHS.map((width) => `${TMDB_IMAGES}/w${width}${file} ${width}w`).join(', '),
     from: 'tmdb',
     cover: false,
   }
@@ -238,7 +251,7 @@ function tmdbArt(file: string): KeyArt {
 function igdbArt(image: string): KeyArt {
   return {
     src: `${IGDB_IMAGES}/t_1080p/${image}.jpg`,
-    srcset: `${IGDB_IMAGES}/t_720p/${image}.jpg 1280w, ${IGDB_IMAGES}/t_1080p/${image}.jpg 1920w`,
+    srcset: IGDB_SIZES.map(([size, width]) => `${IGDB_IMAGES}/t_${size}/${image}.jpg ${width}w`).join(', '),
     from: 'igdb',
     cover: false,
   }
@@ -428,11 +441,18 @@ function stepsOf(picks: Picks, keys: Keys, how: Reach): Step[] {
   ]
 }
 
+function coverArt(src: string): KeyArt {
+  const cover = BANGUMI_COVER.exec(src)
+  return {
+    src,
+    srcset: cover ? BANGUMI_WIDTHS.map((width) => `${cover[1]}/r/${width}/${cover[2]} ${width}w`).join(', ') : null,
+    from: 'bangumi',
+    cover: true,
+  }
+}
+
 function coverStep(id: number, how: Reach): Step {
-  return step(
-    () => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=large`, how),
-    (src): KeyArt => ({ src, srcset: null, from: 'bangumi', cover: true }),
-  )
+  return step(() => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=large`, how), coverArt)
 }
 
 export async function keyArtOf(picks: readonly Picks[], keys: Keys, how: Reach): Promise<Live<KeyArt | null>> {

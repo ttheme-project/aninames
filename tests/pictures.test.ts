@@ -79,6 +79,19 @@ test('a source with no key is skipped, and a Bangumi cover comes last, marked as
   expect(asked.some((url) => url.includes('themoviedb'))).toBe(false)
 })
 
+test("a Bangumi cover on Bangumi's own server offers its smaller copies", async () => {
+  answering({
+    '/subjects/78/': () =>
+      new Response(null, { status: 302, headers: { location: 'https://lain.bgm.tv/pic/cover/l/ab/cd/78_x.jpg' } }),
+  })
+  const art = await keyArtOf([{ bangumi: 78 }], {}, NOW)
+  expect(art.value?.srcset).toBe(
+    [100, 200, 400, 800]
+      .map((width) => `https://lain.bgm.tv/r/${width}/pic/cover/l/ab/cd/78_x.jpg ${width}w`)
+      .join(', '),
+  )
+})
+
 test('an empty Bangumi picture counts as none', async () => {
   answering({
     '/characters/9/': () =>
