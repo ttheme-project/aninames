@@ -1,9 +1,8 @@
 import { Database } from 'bun:sqlite'
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { manifestPaths, readManifest } from './client/format.ts'
-import { Names } from './client/names.ts'
+import { FORMAT, manifestPaths, readManifest } from './client/format.ts'
+import { decode, Names } from './client/names.ts'
 import { fileSource, httpSource, type Source } from './client/source.ts'
 import { LAYERS } from './model.ts'
 import { dated } from './pack.ts'
@@ -59,10 +58,12 @@ function brokenFiles(site: string, paths: Iterable<string>): string[] {
   return [...paths].flatMap((path) => {
     const file = join(site, path)
     if (!existsSync(file)) return [`${path} is missing`]
-    const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
-    return hash.startsWith(path.slice(path.lastIndexOf('/') + 1, -'.json.gz'.length))
-      ? []
-      : [`${path} has other contents`]
+    try {
+      decode(path, new Uint8Array(readFileSync(file)))
+      return []
+    } catch {
+      return [`${path} is not a chunk file`]
+    }
   })
 }
 
@@ -211,6 +212,13 @@ export async function audit(dir: string, previous?: string, published: readonly 
   const names = new Names(source) as unknown as Client
   failed.push(...(await contract(names)).map((what) => `this client: ${what}`), ...(await lostLeads(names)))
   for (const client of published) {
+    const { FORMAT: read } = (await import(join(client, 'lib', 'client', 'format.js'))) as { FORMAT: unknown }
+    if (read !== FORMAT) {
+      console.log(
+        `::warning::audit: the client in ${client} reads format ${String(read)}; this site is format ${FORMAT}`,
+      )
+      continue
+    }
     const { Names: Published, fileSource: filesOf } = (await import(join(client, 'lib', 'client', 'index.js'))) as {
       Names: new (source: Source) => Client
       fileSource: (dir: string) => Source

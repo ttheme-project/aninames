@@ -12,8 +12,8 @@ import {
   NAME_KINDS,
   type Name,
   parsePath,
+  readChunk,
   readManifest,
-  readRows,
 } from './format.ts'
 import { Missing, type Source } from './source.ts'
 
@@ -77,7 +77,7 @@ export function decode(path: string, bytes: Uint8Array): Rows {
   let rows: Rows | undefined
   try {
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes, { maxOutputLength: MOST_BYTES }) : bytes
-    rows = where && readRows(where.table, JSON.parse(new TextDecoder().decode(text)))
+    rows = where && readChunk(where.table, JSON.parse(new TextDecoder().decode(text)))
   } catch {
     rows = undefined
   }

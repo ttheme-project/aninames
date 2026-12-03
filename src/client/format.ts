@@ -2,7 +2,7 @@ import { type Kind, LAYERS, type Layer, type NameKind, SPINE } from '../model.ts
 import { flat } from '../text.ts'
 import { compare } from './order.ts'
 
-export const FORMAT = 1
+export const FORMAT = 2
 
 export const KEY_TABLES = ['flat', 'latin', 'sound', 'part', 'initial', 'tail', 'kin'] as const
 
@@ -43,19 +43,23 @@ export function layersOf(flags: number): number {
   return flags & ~(CHARACTER | MAIN | ADULT | BOOK)
 }
 
-const HASH = /^[0-9a-f]{12}$/
+export const GENERATION_LENGTH = 12
 
-export const HASH_LENGTH = 12
+const GENERATION = new RegExp(`^[0-9a-f]{${GENERATION_LENGTH}}$`)
 
-export function chunkPath(layer: Layer, table: Table, hash: string): string {
-  return `${layer}/${table}/${hash}.json.gz`
+export function chunkPath(generation: string, layer: Layer, table: Table, at: number): string {
+  return `${generation}/${layer}/${table}/${at}.json.gz`
 }
 
-const PATH = new RegExp(`^(${LAYERS.join('|')})/(${TABLES.join('|')})/([0-9a-f]{12})\\.json\\.gz$`)
+const PATH = new RegExp(
+  `^([0-9a-f]{${GENERATION_LENGTH}})/(${LAYERS.join('|')})/(${TABLES.join('|')})/(0|[1-9][0-9]*)\\.json\\.gz$`,
+)
 
-export function parsePath(path: string): { layer: Layer; table: Table; hash: string } | undefined {
+export function parsePath(path: string): { generation: string; layer: Layer; table: Table; at: number } | undefined {
   const match = PATH.exec(path)
-  return match ? { layer: match[1] as Layer, table: match[2] as Table, hash: match[3] as string } : undefined
+  return match
+    ? { generation: match[1] as string, layer: match[2] as Layer, table: match[3] as Table, at: Number(match[4]) }
+    : undefined
 }
 
 export function shared(a: string, b: string): number {
@@ -69,11 +73,10 @@ export function shared(a: string, b: string): number {
 export interface Packed {
   share: number[]
   rest: string[]
-  files: string
   eids?: number[]
 }
 
-export function pack(keys: string[], hashes: string[], eids?: number[]): Packed {
+export function pack(keys: string[], eids?: number[]): Packed {
   const share: number[] = []
   const rest: string[] = []
   let previous = ''
@@ -83,14 +86,13 @@ export function pack(keys: string[], hashes: string[], eids?: number[]): Packed 
     rest.push(key.slice(n))
     previous = key
   }
-  const out: Packed = { share, rest, files: hashes.join('') }
+  const out: Packed = { share, rest }
   if (eids) out.eids = eids.map((eid, at) => eid - (at > 0 ? (eids[at - 1] ?? 0) : 0))
   return out
 }
 
 export interface Spans {
   bounds: string[]
-  files: string[]
 }
 
 export interface EntitySpans extends Spans {
@@ -106,6 +108,8 @@ export interface LayerSpans {
 
 export interface Manifest {
   built: string
+  generation: string
+  chunk: number
   layers: Map<Layer, LayerSpans>
 }
 
@@ -120,12 +124,10 @@ function bad(why: string): Error {
 
 function unpack(value: unknown, where: string, numbered: boolean): EntitySpans {
   if (!isObject(value)) throw bad(`${where} is missing`)
-  const { share, rest, files, eids } = value
-  if (!Array.isArray(share) || !Array.isArray(rest) || typeof files !== 'string' || share.length !== rest.length)
-    throw bad(`${where} is malformed`)
-  if (files.length !== share.length * HASH_LENGTH) throw bad(`${where} names ${files.length} hash characters`)
+  const { share, rest, eids } = value
+  if (!Array.isArray(share) || !Array.isArray(rest) || share.length !== rest.length) throw bad(`${where} is malformed`)
   if (numbered && (!Array.isArray(eids) || eids.length !== share.length)) throw bad(`${where} has no entity numbers`)
-  const out: EntitySpans = { bounds: [], files: [], eids: [] }
+  const out: EntitySpans = { bounds: [], eids: [] }
   let previous = ''
   let eid = 0
   for (let at = 0; at < share.length; at++) {
@@ -134,8 +136,6 @@ function unpack(value: unknown, where: string, numbered: boolean): EntitySpans {
     if (!isCount(n) || n > previous.length || typeof tail !== 'string') throw bad(`${where} span ${at} is malformed`)
     const key = previous.slice(0, n) + tail
     if (at > 0 && compare(previous, key) > 0) throw bad(`${where} is out of order at span ${at}`)
-    const hash = files.slice(at * HASH_LENGTH, (at + 1) * HASH_LENGTH)
-    if (!HASH.test(hash)) throw bad(`${where} span ${at} has no file name`)
     if (numbered) {
       const delta = (eids as unknown[])[at]
       if (!isCount(delta) || (at > 0 && delta === 0)) throw bad(`${where} span ${at} has a bad entity number`)
@@ -143,15 +143,13 @@ function unpack(value: unknown, where: string, numbered: boolean): EntitySpans {
       out.eids.push(eid)
     }
     out.bounds.push(key)
-    out.files.push(hash)
     previous = key
   }
   return out
 }
 
 function spansOf(value: unknown, where: string): Spans {
-  const { bounds, files } = unpack(value, where, false)
-  return { bounds, files }
+  return { bounds: unpack(value, where, false).bounds }
 }
 
 export function readManifest(text: string): Manifest {
@@ -168,6 +166,10 @@ export function readManifest(text: string): Manifest {
     )
   }
   const built = typeof value.built === 'string' ? value.built : ''
+  const { generation } = value
+  if (typeof generation !== 'string' || !GENERATION.test(generation)) throw bad('it names no generation')
+  const { chunk } = value
+  if (!isCount(chunk) || chunk === 0) throw bad('it gives no chunk size')
   if (!isObject(value.layers)) throw bad('it lists no layers')
   const layers = new Map<Layer, LayerSpans>()
   for (const layer of LAYERS) {
@@ -181,16 +183,19 @@ export function readManifest(text: string): Manifest {
     layers.set(layer, { keys, tag, home, entity: unpack(tables.entity, `${layer}/entity`, true) })
   }
   if (!layers.has(SPINE)) throw bad(`it has no ${SPINE} layer`)
-  return { built, layers }
+  return { built, generation, chunk, layers }
 }
 
 export function manifestPaths(manifest: Manifest): Set<string> {
   const paths = new Set<string>()
+  const add = (layer: Layer, table: Table, spans: Spans | undefined) => {
+    for (let at = 0; at < (spans?.bounds.length ?? 0); at++) paths.add(chunkPath(manifest.generation, layer, table, at))
+  }
   for (const [layer, spans] of manifest.layers) {
-    for (const table of KEY_TABLES) for (const hash of spans.keys[table].files) paths.add(chunkPath(layer, table, hash))
-    for (const hash of spans.tag?.files ?? []) paths.add(chunkPath(layer, 'tag', hash))
-    for (const hash of spans.home?.files ?? []) paths.add(chunkPath(layer, 'home', hash))
-    for (const hash of spans.entity.files) paths.add(chunkPath(layer, 'entity', hash))
+    for (const table of KEY_TABLES) add(layer, table, spans.keys[table])
+    add(layer, 'tag', spans.tag)
+    add(layer, 'home', spans.home)
+    add(layer, 'entity', spans.entity)
   }
   return paths
 }
@@ -361,6 +366,49 @@ function entityRow(value: unknown): EntityRow | undefined {
   }
 }
 
+const DEFAULTED = 10
+
+function keysOf(share: unknown, rest: unknown): string[] | undefined {
+  if (!Array.isArray(share) || !Array.isArray(rest) || share.length !== rest.length) return undefined
+  const keys: string[] = []
+  let previous = ''
+  for (let at = 0; at < share.length; at++) {
+    const n = share[at]
+    const tail = rest[at]
+    if (!isCount(n) || n > previous.length || typeof tail !== 'string') return undefined
+    previous = previous.slice(0, n) + tail
+    keys.push(previous)
+  }
+  return keys
+}
+
+function rowsOf(table: Table, value: unknown): unknown[][] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const numbered = table === 'entity'
+  const [deltas, share, rest, ...columns] = numbered ? value : [undefined, ...value]
+  const keys = keysOf(share, rest)
+  if (!keys || (numbered && !Array.isArray(deltas))) return undefined
+  if (!columns.every((column) => Array.isArray(column) && column.length === keys.length)) return undefined
+  const rows: unknown[][] = []
+  let eid = 0
+  for (let at = 0; at < keys.length; at++) {
+    const row: unknown[] = []
+    if (numbered) {
+      const delta = (deltas as unknown[])[at]
+      if (!isCount(delta)) return undefined
+      eid += delta
+      row.push(eid)
+    }
+    row.push(keys[at])
+    for (const column of columns as unknown[][]) {
+      const cell = column[at]
+      row.push(cell === null && (!numbered || row.length >= DEFAULTED) ? undefined : cell)
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
 export function readRows(table: Table, value: unknown): KeyRow[] | EntityRow[] | undefined {
   if (!Array.isArray(value)) return undefined
   const tiered = table === 'tag' || table === 'home'
@@ -371,4 +419,21 @@ export function readRows(table: Table, value: unknown): KeyRow[] | EntityRow[] |
     if (decoded) rows.push(decoded)
   }
   return rows as KeyRow[] | EntityRow[]
+}
+
+export function readChunk(table: Table, value: unknown): KeyRow[] | EntityRow[] | undefined {
+  const rows = rowsOf(table, value)
+  return rows && readRows(table, rows)
+}
+
+export function chunkOf(rows: readonly (readonly unknown[])[], numbered: boolean): unknown[] {
+  const width = Math.max(0, ...rows.map((row) => row.length))
+  const column = (at: number) => rows.map((row) => row[at] ?? null)
+  const first = numbered ? 1 : 0
+  const { share, rest, eids } = pack(
+    rows.map((row) => row[first] as string),
+    numbered ? rows.map((row) => row[0] as number) : undefined,
+  )
+  const columns = Array.from({ length: width - first - 1 }, (_, at) => column(first + 1 + at))
+  return numbered ? [eids, share, rest, ...columns] : [share, rest, ...columns]
 }

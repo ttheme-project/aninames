@@ -1,14 +1,15 @@
 import { Database } from 'bun:sqlite'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, type Hash } from 'node:crypto'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { writeAuthority } from './authority.ts'
 import {
   ADULT,
   CHARACTER,
+  chunkOf,
   FORMAT,
-  HASH_LENGTH,
+  GENERATION_LENGTH,
   type KeyTable,
   kinKey,
   NAME_KINDS,
@@ -36,59 +37,62 @@ export function bound(before: string | undefined, key: string): string {
 
 export class Writer {
   readonly keys: string[] = []
-  readonly hashes: string[] = []
   readonly eids: number[] = []
   raw = 0
   gz = 0
   private readonly dir: string
   private readonly target: number
-  private rows: string[] = []
+  private readonly numbered: boolean
+  private readonly digest: Hash | undefined
+  private rows: unknown[][] = []
   private size = 0
   private first: [string, number] = ['', 0]
   private last: string | undefined
 
-  constructor(dir: string, target: number) {
+  constructor(dir: string, target: number, options: { numbered?: boolean; digest?: Hash } = {}) {
     this.dir = dir
     this.target = target
+    this.numbered = options.numbered ?? false
+    this.digest = options.digest
     mkdirSync(dir, { recursive: true })
   }
 
   add(row: unknown[], key: string, eid = 0): void {
-    const text = JSON.stringify(row)
-    if (this.rows.length > 0 && this.size + text.length + 1 > this.target) this.flush()
+    const size = JSON.stringify(row).length
+    if (this.rows.length > 0 && this.size + size + 1 > this.target) this.flush()
     if (this.rows.length === 0) this.first = [bound(this.last, key), eid]
     this.last = key
-    this.rows.push(text)
-    this.size += text.length + 1
+    this.rows.push(row)
+    this.size += size + 1
   }
 
   flush(): void {
     if (this.rows.length === 0) return
-    const text = `[${this.rows.join(',')}]`
+    const text = JSON.stringify(chunkOf(this.rows, this.numbered))
     const gz = gzipSync(text, { level: 9 })
-    const hash = createHash('sha256').update(gz).digest('hex').slice(0, HASH_LENGTH)
-    writeFileSync(join(this.dir, `${hash}.json.gz`), gz)
+    this.digest?.update(gz)
+    writeFileSync(join(this.dir, `${this.keys.length}.json.gz`), gz)
     this.keys.push(this.first[0])
     this.eids.push(this.first[1])
-    this.hashes.push(hash)
     this.raw += Buffer.byteLength(text)
     this.gz += gz.length
     this.rows = []
     this.size = 0
   }
 
-  packed(numbered: boolean): Packed {
-    return pack(this.keys, this.hashes, numbered ? this.eids : undefined)
+  packed(): Packed {
+    return pack(this.keys, this.numbered ? this.eids : undefined)
   }
 }
 
 interface Context extends Derived {
   out: string
   target: number
+  digest: Hash
 }
 
 function keyTable(db: Database, layer: Layer, table: KeyTable, context: Context): Writer {
-  const writer = new Writer(join(context.out, layer, table), context.target)
+  const writer = new Writer(join(context.out, layer, table), context.target, { digest: context.digest })
   if (table === 'tail') {
     const rows = [...keyRows(db, 'flat', context)].map(([key, ...rest]): Key => [reversed(key), ...rest])
     rows.sort((a, b) => compare(a[0], b[0]) || a[1] - b[1])
@@ -116,7 +120,7 @@ SELECT c.entity, c.tag, h.posts, c.tier FROM copyrights c JOIN homes h ON h.enti
 
 function tagTable(db: Database, layer: Layer, table: 'tag' | 'home', context: Context): Writer {
   const { eid, masks, score } = context
-  const writer = new Writer(join(context.out, layer, table), context.target)
+  const writer = new Writer(join(context.out, layer, table), context.target, { digest: context.digest })
   const rows: [key: string, at: number, posts: number, character: boolean, tier?: number][] = []
   for (const row of db
     .query<{ entity: string; tag: string; posts: number | null; tier?: number }, []>(TAG_SQL[table])
@@ -192,7 +196,10 @@ function trimmed(tail: unknown[]): unknown[] {
 
 function entityTable(db: Database, layer: Layer, context: Context): Writer {
   const { eid, score } = context
-  const writer = new Writer(join(context.out, layer, 'entity'), context.target / 2)
+  const writer = new Writer(join(context.out, layer, 'entity'), context.target / 2, {
+    numbered: true,
+    digest: context.digest,
+  })
   const links = score.related.get(layer) ?? new Map<number, number[]>()
   const order = (at: number) => 25 * (score.standing[at] ?? 0) + 1000 * (score.extra[at] ?? 0)
   for (const row of db
@@ -294,7 +301,7 @@ function builtAt(db: Database): string {
   return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'built'").get()?.value ?? ''
 }
 
-export async function chunk(dir: string, target = 32_768): Promise<void> {
+export async function chunk(dir: string, target = 8192): Promise<void> {
   const started = performance.now()
   const dbs = new Map<Layer, Database>()
   for (const layer of LAYERS) {
@@ -303,9 +310,10 @@ export async function chunk(dir: string, target = 32_768): Promise<void> {
   }
   const spine = dbs.get(SPINE)
   if (!spine) throw new Error(`aninames: ${join(dir, `${SPINE}.sqlite`)} is missing; run mise run build`)
-  const out = join(dir, 'site')
-  rmSync(out, { recursive: true, force: true })
-  const context: Context = { ...contextOf(dbs), out, target }
+  const site = join(dir, 'site')
+  rmSync(site, { recursive: true, force: true })
+  const out = join(site, 'next')
+  const context: Context = { ...contextOf(dbs), out, target, digest: createHash('sha256') }
   const built = builtAt(spine)
   const layers: Partial<Record<Layer, Record<Table, Packed>>> = {}
   let files = 0
@@ -319,24 +327,26 @@ export async function chunk(dir: string, target = 32_768): Promise<void> {
           : table === 'tag' || table === 'home'
             ? tagTable(db, layer, table, context)
             : keyTable(db, layer, table, context)
-      tables[table] = writer.packed(table === 'entity')
-      files += writer.hashes.length
+      tables[table] = writer.packed()
+      files += writer.keys.length
       gz += writer.gz
       console.log(
-        `chunk: ${layer}/${table} ${writer.hashes.length} files, ${(writer.raw / 2 ** 20).toFixed(1)} MB raw, ${(writer.gz / 2 ** 20).toFixed(1)} MB gz`,
+        `chunk: ${layer}/${table} ${writer.keys.length} files, ${(writer.raw / 2 ** 20).toFixed(1)} MB raw, ${(writer.gz / 2 ** 20).toFixed(1)} MB gz`,
       )
     }
     layers[layer] = tables
     db.close()
   }
-  const manifest = JSON.stringify({ aninames: FORMAT, built, layers })
-  writeFileSync(join(out, 'manifest.json'), manifest)
-  writeAuthority(join(out, 'authority.json'))
-  writeFileSync(join(out, 'CNAME'), `${DOMAIN}\n`)
-  writeFileSync(join(out, 'NOTICE.md'), await notice())
-  writeFileSync(join(out, 'index.html'), await page(built))
+  const generation = context.digest.digest('hex').slice(0, GENERATION_LENGTH)
+  renameSync(out, join(site, generation))
+  const manifest = JSON.stringify({ aninames: FORMAT, built, generation, chunk: target, layers })
+  writeFileSync(join(site, 'manifest.json'), manifest)
+  writeAuthority(join(site, 'authority.json'))
+  writeFileSync(join(site, 'CNAME'), `${DOMAIN}\n`)
+  writeFileSync(join(site, 'NOTICE.md'), await notice())
+  writeFileSync(join(site, 'index.html'), await page(built))
   const packed = gzipSync(manifest, { level: 9 }).length
   console.log(
-    `chunk: ${files} files, ${(gz / 2 ** 20).toFixed(1)} MB gz; manifest ${(manifest.length / 1024).toFixed(0)} KB raw, ${(packed / 1024).toFixed(0)} KB gz in ${((performance.now() - started) / 1000).toFixed(0)} s to ${out}`,
+    `chunk: ${files} files, ${(gz / 2 ** 20).toFixed(1)} MB gz; manifest ${(manifest.length / 1024).toFixed(0)} KB raw, ${(packed / 1024).toFixed(0)} KB gz in ${((performance.now() - started) / 1000).toFixed(0)} s to ${site}`,
   )
 }

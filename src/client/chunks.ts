@@ -38,6 +38,7 @@ export interface Reader {
 
 const RADIUS = 1
 const MOST_ENDING = 1000
+const WINDOW = 32_768
 
 function last(count: number, below: (at: number) => boolean): number {
   let lo = 0
@@ -72,8 +73,12 @@ export class View implements Reader {
     this.loaded = loaded
   }
 
-  private rows(layer: Layer, table: Table, hash: string): Rows | undefined {
-    const path = chunkPath(layer, table, hash)
+  private get scale(): number {
+    return Math.max(1, Math.round(WINDOW / this.manifest.chunk))
+  }
+
+  private rows(layer: Layer, table: Table, at: number): Rows | undefined {
+    const path = chunkPath(this.manifest.generation, layer, table, at)
     const rows = this.loaded(path)
     if (!rows) this.wanted.add(path)
     return rows
@@ -92,7 +97,14 @@ export class View implements Reader {
 
   private keysIn(layer: Layer, table: KeyTable | 'tag' | 'home', spans: Spans | undefined, range: Range): KeyRow[] {
     if (!spans) return []
-    const { low, high, open = false, limit = Number.POSITIVE_INFINITY, spans: most = Number.POSITIVE_INFINITY } = range
+    const {
+      low,
+      high,
+      open = false,
+      limit = Number.POSITIVE_INFINITY,
+      spans: windows = Number.POSITIVE_INFINITY,
+    } = range
+    const most = windows * this.scale
     const start = Math.max(
       0,
       last(spans.bounds.length, (at) => {
@@ -101,10 +113,10 @@ export class View implements Reader {
       }),
     )
     const out: KeyRow[] = []
-    for (let at = start; at < spans.files.length && at < start + most && out.length < limit; at++) {
+    for (let at = start; at < spans.bounds.length && at < start + most && out.length < limit; at++) {
       const c = compare(spans.bounds[at] as string, high)
       if (c > 0 || (open && c === 0)) break
-      const rows = this.rows(layer, table, spans.files[at] as string) as KeyRow[] | undefined
+      const rows = this.rows(layer, table, at) as KeyRow[] | undefined
       if (!rows) continue
       for (let i = firstRow(rows, low, open); i < rows.length && out.length < limit; i++) {
         const row = rows[i] as KeyRow
@@ -131,21 +143,22 @@ export class View implements Reader {
   }
 
   near(name: string): KeyRow[] {
-    const ends = this.around('tail', reversed(name), RADIUS).map(([key, ...rest]): KeyRow => [reversed(key), ...rest])
-    return [...this.around('flat', name, RADIUS), ...ends]
+    const radius = RADIUS * this.scale
+    const ends = this.around('tail', reversed(name), radius).map(([key, ...rest]): KeyRow => [reversed(key), ...rest])
+    return [...this.around('flat', name, radius), ...ends]
   }
 
   private around(table: KeyTable, key: string, radius: number): KeyRow[] {
     const out: KeyRow[] = []
     for (const layer of this.layers) {
       const spans = this.manifest.layers.get(layer)?.keys[table]
-      if (!spans || spans.files.length === 0) continue
+      if (!spans || spans.bounds.length === 0) continue
       const at = Math.max(
         0,
         last(spans.bounds.length, (i) => compare(spans.bounds[i] as string, key) <= 0),
       )
-      for (let i = Math.max(0, at - radius); i <= Math.min(spans.files.length - 1, at + radius); i++) {
-        const rows = this.rows(layer, table, spans.files[i] as string) as KeyRow[] | undefined
+      for (let i = Math.max(0, at - radius); i <= Math.min(spans.bounds.length - 1, at + radius); i++) {
+        const rows = this.rows(layer, table, i) as KeyRow[] | undefined
         if (rows) out.push(...rows)
       }
     }
@@ -160,7 +173,7 @@ export class View implements Reader {
       if (!spans) continue
       const at = last(spans.eids.length, (i) => (spans.eids[i] as number) <= eid)
       if (at < 0) continue
-      const rows = this.rows(layer, 'entity', spans.files[at] as string) as EntityRow[] | undefined
+      const rows = this.rows(layer, 'entity', at) as EntityRow[] | undefined
       const i = rows ? last(rows.length, (r) => (rows[r] as EntityRow).eid < eid) + 1 : -1
       const row = rows?.[i]
       if (row?.eid === eid) out.push(row)
@@ -175,7 +188,7 @@ export class View implements Reader {
       if (!spans) continue
       const at = last(spans.bounds.length, (i) => compare(spans.bounds[i] as string, id) <= 0)
       if (at < 0) continue
-      const rows = this.rows(layer, 'entity', spans.files[at] as string) as EntityRow[] | undefined
+      const rows = this.rows(layer, 'entity', at) as EntityRow[] | undefined
       const i = rows ? last(rows.length, (r) => compare((rows[r] as EntityRow).id, id) < 0) + 1 : -1
       const row = rows?.[i]
       if (row?.id === id) out.push(row)

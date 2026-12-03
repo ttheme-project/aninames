@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { USER_AGENT } from '../model.ts'
-import { manifestPaths, parsePath, readManifest, TABLES } from './format.ts'
+import { GENERATION_LENGTH, parsePath, readManifest } from './format.ts'
 
 export interface Source {
   manifest(signal?: AbortSignal): Promise<string>
@@ -141,16 +142,12 @@ async function put(path: string, data: string | Uint8Array): Promise<void> {
   }
 }
 
+const GENERATION = new RegExp(`^[0-9a-f]{${GENERATION_LENGTH}}$`)
+
 async function prune(dir: string, text: string): Promise<void> {
-  const named = manifestPaths(readManifest(text))
-  for (const layer of await readdir(dir).catch(() => [])) {
-    for (const table of TABLES) {
-      const folder = join(dir, layer, table)
-      for (const file of await readdir(folder).catch(() => [])) {
-        const path = `${layer}/${table}/${file}`
-        if (parsePath(path) && !named.has(path)) await rm(join(folder, file), { force: true })
-      }
-    }
+  const { generation } = readManifest(text)
+  for (const entry of await readdir(dir).catch(() => [])) {
+    if (GENERATION.test(entry) && entry !== generation) await rm(join(dir, entry), { recursive: true, force: true })
   }
 }
 
@@ -206,9 +203,10 @@ export function cachedSource(source: Source, dir: string, options: { maxAge?: nu
         if (error instanceof Missing) stale = true
         throw error
       }
-      const hash = createHash('sha256').update(bytes).digest('hex')
-      if (!hash.startsWith(parsePath(path)?.hash ?? '-')) {
-        throw new Error(`aninames: ${path} arrived with other contents (sha256 ${hash.slice(0, 12)})`)
+      try {
+        gunzipSync(bytes, { maxOutputLength: MOST_BYTES })
+      } catch {
+        throw new Error(`aninames: ${path} arrived broken`)
       }
       await put(target, bytes)
       return bytes

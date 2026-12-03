@@ -10,6 +10,8 @@ import { fileSource } from '../src/client/source.ts'
 import { Writer } from '../src/files.ts'
 import { reversed } from '../src/text.ts'
 
+const GEN = '0123456789ab'
+
 test('keys sort by code point like SQLite and UTF-8 bytes, not by UTF-16 unit', () => {
   const words = ['\u{1F600}', '￿', '', 'z', '\u{10000}', '퟿', 'ア', '']
   const bytes = [...words].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
@@ -23,21 +25,24 @@ test('range lookups find equal keys that straddle chunk files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
     const keys = ['a', 'b', 'b', 'b', 'b', 'b', 'c', 'd']
-    const flat = new Writer(join(dir, 'unlicensed', 'flat'), 45)
+    const flat = new Writer(join(dir, GEN, 'unlicensed', 'flat'), 45)
     keys.forEach((key, eid) => {
       flat.add([key, eid, 1000, 8, 0, 0, 0], key)
     })
     flat.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 120)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 120, { numbered: true })
     for (let eid = 0; eid < 6; eid++) {
       const id = `c/x:${eid}`
       entity.add([eid, id, [[`name ${eid}`, 'en', 0, 0]], [], [], [], 0, 0, 0, 0], id, eid)
     }
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const tables = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
-    const layers = { unlicensed: { ...tables, flat: flat.packed(false), entity: entity.packed(true) } }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers }))
+    const layers = { unlicensed: { ...tables, flat: flat.packed(), entity: entity.packed() } }
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers }),
+    )
     const source = fileSource(dir)
     const manifest = readManifest(await source.manifest())
     expect(manifest.layers.get('unlicensed')?.keys.flat.bounds).toEqual(['', 'b', 'b', 'c'])
@@ -73,12 +78,12 @@ test('range lookups find equal keys that straddle chunk files', async () => {
 test('tagged finds the entities of a Danbooru tag whatever its punctuation and qualifier, with their refs and facts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
-    const tag = new Writer(join(dir, 'unlicensed', 'tag'), 4096)
+    const tag = new Writer(join(dir, GEN, 'unlicensed', 'tag'), 4096)
     tag.add(['pip', 1, 30, CHARACTER | present('unlicensed'), 0, 0, 0], 'pip')
     tag.add(['starfallharbor', 0, 40, present('unlicensed'), 0, 5, 0], 'starfallharbor')
     tag.add(['starfallharbor', 2, 120, present('unlicensed'), 0, 9, 0], 'starfallharbor')
     tag.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 4096)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 4096, { numbered: true })
     const rows = [
       [
         0,
@@ -128,10 +133,13 @@ test('tagged finds the entities of a Danbooru tag whatever its punctuation and q
     ] as const
     for (const row of rows) entity.add([...row], row[1], row[0])
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const keys = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
-    const layers = { unlicensed: { ...keys, tag: tag.packed(false), entity: entity.packed(true) } }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers }))
+    const layers = { unlicensed: { ...keys, tag: tag.packed(), entity: entity.packed() } }
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers }),
+    )
     const names = new Names(fileSource(dir))
     const works = await names.tagged('Starfall-Harbor', { kind: 'work' })
     expect(works.map((found) => found.id)).toEqual(['w/x:2', 'w/x:0'])
@@ -158,7 +166,7 @@ test('cast lists the characters at home in a tag by role before posts', async ()
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
     const here = CHARACTER | present('unlicensed')
-    const home = new Writer(join(dir, 'unlicensed', 'home'), 4096)
+    const home = new Writer(join(dir, GEN, 'unlicensed', 'home'), 4096)
     for (const row of [
       ['starfallharbor', 1, 50, here, 0, 4, 0, 1],
       ['starfallharbor', 5, 900, here, 0, 9, 0, 2],
@@ -166,7 +174,7 @@ test('cast lists the characters at home in a tag by role before posts', async ()
     ])
       home.add(row, row[0] as string)
     home.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 4096)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 4096, { numbered: true })
     for (const row of [
       [1, 'c/x:1', [['Pip', 'en', 0, 0]], [['pip_(starfall_harbor)', 50]], [], [], 0, 4, 0, 0, [], 'starfall_harbor'],
       [
@@ -187,10 +195,13 @@ test('cast lists the characters at home in a tag by role before posts', async ()
     ] as const)
       entity.add([...row], row[1], row[0])
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const keys = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
-    const unlicensed = { ...keys, tag: empty, home: home.packed(false), entity: entity.packed(true) }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers: { unlicensed } }))
+    const unlicensed = { ...keys, tag: empty, home: home.packed(), entity: entity.packed() }
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers: { unlicensed } }),
+    )
     const names = new Names(fileSource(dir))
     expect((await names.cast('Starfall Harbor')).map((found) => [found.id, found.role])).toEqual([
       ['c/x:1', 'support'],
@@ -210,14 +221,14 @@ test('a work of the family its key row names stays below a seed that is not a bo
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
     const here = present('unlicensed')
-    const flat = new Writer(join(dir, 'unlicensed', 'flat'), 4096)
+    const flat = new Writer(join(dir, GEN, 'unlicensed', 'flat'), 4096)
     flat.add(['starfall', 0, 1000, here | BOOK, 500, 500, 0], 'starfall')
     flat.add(['starfall', 4, 1000, here, 500, 500, 0, 0], 'starfall')
     flat.add(['starfalltrailer', 1, 1000, here, 900, 900, 8, 0], 'starfalltrailer')
     flat.add(['tidepool', 2, 1000, here | BOOK, 500, 500, 0], 'tidepool')
     flat.add(['tidepoolanime', 3, 1000, here, 900, 900, 8, 2], 'tidepoolanime')
     flat.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 4096)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 4096, { numbered: true })
     const work = (eid: number, name: string, standing: number, extra: number, medium: string) => [
       eid,
       `w/x:${eid}`,
@@ -244,10 +255,13 @@ test('a work of the family its key row names stays below a seed that is not a bo
     ])
       entity.add(row, row[1] as string, row[0] as number)
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const keys = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
-    const layers = { unlicensed: { ...keys, flat: flat.packed(false), entity: entity.packed(true) } }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers }))
+    const layers = { unlicensed: { ...keys, flat: flat.packed(), entity: entity.packed() } }
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers }),
+    )
     const names = new Names(fileSource(dir))
     expect((await names.search('starfall', { kind: 'work' })).map((found) => found.id)).toEqual([
       'w/x:0',
@@ -266,25 +280,28 @@ test('a name mistyped at its start is found by its end, far from where it sorts'
     const here = present('unlicensed')
     const words = ['frieren', 'gamma', 'hotel', 'india', 'juliet', 'kilo', 'lima', 'mike', 'oscar', 'papa', 'quebec']
     const rows = words.map((word, eid): KeyRow => [word, eid, 1000, here, 0, 0, 0])
-    const flat = new Writer(join(dir, 'unlicensed', 'flat'), 60)
+    const flat = new Writer(join(dir, GEN, 'unlicensed', 'flat'), 60)
     for (const row of rows) flat.add([...row], row[0])
     flat.flush()
-    const tail = new Writer(join(dir, 'unlicensed', 'tail'), 60)
+    const tail = new Writer(join(dir, GEN, 'unlicensed', 'tail'), 60)
     const backwards = rows.map(([word, ...rest]): KeyRow => [reversed(word), ...rest])
     for (const row of backwards.sort((a, b) => compare(a[0], b[0]))) tail.add([...row], row[0])
     tail.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 4096)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 4096, { numbered: true })
     words.forEach((word, eid) => {
       entity.add([eid, `w/x:${eid}`, [[word, 'en', 0, 0]], [], [], [], 0, 0, 0, 0, []], `w/x:${eid}`, eid)
     })
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const keys = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
     const layers = {
-      unlicensed: { ...keys, flat: flat.packed(false), tail: tail.packed(false), entity: entity.packed(true) },
+      unlicensed: { ...keys, flat: flat.packed(), tail: tail.packed(), entity: entity.packed() },
     }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers }))
-    expect(flat.hashes.length).toBeGreaterThan(4)
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers }),
+    )
+    expect(flat.keys.length).toBeGreaterThan(4)
     const names = new Names(fileSource(dir))
     for (const typed of ['rfieren', 'trieren', 'rieren']) {
       const found = await names.search(typed, { kind: 'work' })
@@ -300,20 +317,23 @@ test('tagged lists a family head before the rest of its family, whatever their p
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
     const here = present('unlicensed')
-    const tag = new Writer(join(dir, 'unlicensed', 'tag'), 4096)
+    const tag = new Writer(join(dir, GEN, 'unlicensed', 'tag'), 4096)
     tag.add(['starfall', 0, 500, here, 0, 100, 0], 'starfall')
     tag.add(['starfall', 1, 500, here, 0, 900, 0, 1], 'starfall')
     tag.flush()
-    const entity = new Writer(join(dir, 'unlicensed', 'entity'), 4096)
+    const entity = new Writer(join(dir, GEN, 'unlicensed', 'entity'), 4096, { numbered: true })
     for (const eid of [0, 1]) {
       const row = [eid, `w/x:${eid}`, [[`Starfall ${eid}`, 'en', 1, 0]], [['starfall', 500]], [], [], 0, 0, 0, 0, []]
       entity.add(row, row[1] as string, eid)
     }
     entity.flush()
-    const empty = pack([], [])
+    const empty = pack([])
     const keys = Object.fromEntries(KEY_TABLES.map((table) => [table, empty]))
-    const layers = { unlicensed: { ...keys, tag: tag.packed(false), entity: entity.packed(true) } }
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ aninames: FORMAT, built: '', layers }))
+    const layers = { unlicensed: { ...keys, tag: tag.packed(), entity: entity.packed() } }
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({ aninames: FORMAT, built: '', generation: GEN, chunk: 32_768, layers }),
+    )
     const names = new Names(fileSource(dir))
     expect((await names.tagged('starfall', { kind: 'work' })).map((found) => found.id)).toEqual(['w/x:0', 'w/x:1'])
   } finally {

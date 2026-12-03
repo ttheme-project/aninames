@@ -39,7 +39,7 @@ async function main(argv: string[]): Promise<void> {
       await pack(DIST)
       return
     case 'chunk':
-      await chunk(DIST, Number(rest[0] ?? 32_768))
+      await chunk(DIST, rest[0] === undefined ? undefined : Number(rest[0]))
       return
     case 'authority':
       console.log(`authority: ${writeAuthority(rest[0] ?? 'authority.json')} works`)
