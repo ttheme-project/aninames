@@ -301,7 +301,7 @@ function builtAt(db: Database): string {
   return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'built'").get()?.value ?? ''
 }
 
-export async function chunk(dir: string, target = 8192): Promise<void> {
+export async function chunk(dir: string, target = 16_384): Promise<void> {
   const started = performance.now()
   const dbs = new Map<Layer, Database>()
   for (const layer of LAYERS) {
