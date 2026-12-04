@@ -27,7 +27,7 @@ import { compare } from '../src/client/order.ts'
 import { Writer } from '../src/files.ts'
 import { flat } from '../src/text.ts'
 import { Union } from '../src/union.ts'
-import { text } from './arbitrary.ts'
+import { hangul, syllable, text } from './arbitrary.ts'
 
 const GEN = '0123456789ab'
 const HERE = present('unlicensed')
@@ -192,6 +192,27 @@ class Memory implements Reader {
       .map((row): KeyRow => [row[0], row[1], row[2], row[3], row[4], row[5], row[6]])
   }
 }
+
+test('a Korean name is found while its last syllable is typed, from its first consonant on', () => {
+  fc.assert(
+    fc.property(
+      fc.array(hangul, { minLength: 1, maxLength: 3 }),
+      fc.integer({ min: 0, max: 18 }),
+      fc.integer({ min: 0, max: 20 }),
+      fc.integer({ min: 0, max: 27 }),
+      fc.array(hangul, { maxLength: 2 }),
+      (head, initial, medial, final, rest) => {
+        const last = syllable(initial, medial, final)
+        const name = [...head, last, ...rest].join('')
+        const typed = [head.join('') + 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[initial]]
+        if (final > 0) typed.push(head.join('') + syllable(initial, medial, 0))
+        const view = new Memory([[flat(name), 0, 1000, HERE | CHARACTER | MAIN, 0, 0, 0]])
+        for (const query of typed) expect([query, search(view, query)?.map((hit) => hit.eid)]).toEqual([query, [0]])
+      },
+    ),
+    { numRuns: 500 },
+  )
+})
 
 const WORDS = ['star', 'fall', 'tide', 'pool', 'sky', 'starfall', 'skystar']
 

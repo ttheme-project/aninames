@@ -75,8 +75,8 @@ function candidates(view: Reader, query: string, kind?: Kind, whole = false): Ma
     if (!current || current.score < score) hits.set(row[1], hitOf(row, score, how))
   }
   const exact = (table: KeyTable, key: string) => view.keys(table, { low: key, high: key, ...(keep ? { keep } : {}) })
-  const prefix = (table: KeyTable, low: string, high: string) =>
-    view.keys(table, { low, high, open: true, limit: 3000, spans: SPANS, ...(keep ? { keep } : {}) })
+  const prefix = (table: KeyTable, low: string, high: string, open = true) =>
+    view.keys(table, { low, high, open, limit: 3000, spans: SPANS, ...(keep ? { keep } : {}) })
   const q = flat(query)
   if (!q) return hits
   for (const row of exact('flat', q)) consider(row, 100, 'exact')
@@ -96,8 +96,8 @@ function candidates(view: Reader, query: string, kind?: Kind, whole = false): Ma
     for (const row of exact('sound', key)) consider(row, 82, 'sound')
   }
   const length = [...q].length
-  for (const [low, high] of typing(q)) {
-    for (const row of prefix('flat', low, high))
+  for (const [low, high, open] of typing(q)) {
+    for (const row of prefix('flat', low, high, open))
       consider(row, 60 + 25 * (length / [...row[0]].length), low === q ? 'prefix' : 'typing')
   }
   if (whole && length >= 3 && UNSPACED.test(q)) {

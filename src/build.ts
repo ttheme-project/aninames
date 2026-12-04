@@ -557,7 +557,7 @@ function langIn(lang: string | null, text: string): string | null {
   return /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja' : null
 }
 
-function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<string>>): Row[] {
+export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<string>>): Row[] {
   const rows: Row[] = []
   const seen = new Set<string>()
   const push = (name: Name, source: string, qual: string | null, unlikely = false) => {
@@ -576,7 +576,8 @@ function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<string>>)
       push(name, m.source, null)
       const { base, quals } = qualifiers(name.text)
       if (quals.length > 0 && base) push({ ...name, text: base }, m.source, quals.join(' '))
-      if ((name.kind === 'reading' || name.lang === 'ja' || name.lang === undefined) && isKana(name.text)) {
+      const japaneseName = name.lang === undefined || langIn(name.lang, name.text) === 'ja'
+      if ((name.kind === 'reading' || japaneseName) && isKana(name.text)) {
         for (const form of hangulForms(name.text)) {
           push({ text: form.text, lang: 'ko', kind: 'generated' }, m.source, null, !form.preferred)
         }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { brokenRules, lostFrom } from '../src/audit.ts'
-import { adultCharactersOf, genresFrom, schema } from '../src/build.ts'
+import { adultCharactersOf, genresFrom, namesOf, schema } from '../src/build.ts'
 import {
   dominantOf,
   familyKeysOf,
@@ -197,6 +197,39 @@ test('whatever members a character is split into, it is adult exactly when it ha
         expect(verdict([members.flat()])).toBe(verdict(members))
       },
     ),
+  )
+})
+
+test('a kana name gets the same generated spellings whatever language a source labels it with outside Chinese and Korean', () => {
+  const kana = fc.string({
+    unit: fc.constantFrom(...'あかさたなはまやらわんがぱきゃっーアカサタナハマヤラワンガパキャッ'),
+    minLength: 1,
+    maxLength: 6,
+  })
+  fc.assert(
+    fc.property(kana, fc.constantFrom('en', 'fr', 'id', 'ja-Latn'), (text, lang) => {
+      const generated = (label: string) =>
+        namesOf(
+          {
+            id: 'c/bangumi:1',
+            kind: 'character',
+            layer: 'unlicensed',
+            members: [
+              {
+                source: 'vndb',
+                layer: 'core',
+                entry: { id: 'vndb:c1', kind: 'character', names: [{ text, lang: label, kind: 'main' }] },
+                popularity: 0,
+              },
+            ],
+          },
+          'core',
+          new Map(),
+        )
+          .filter((row) => row.kind === 'generated')
+          .map((row) => [row.text, row.lang])
+      expect(generated(lang)).toEqual(generated('ja'))
+    }),
   )
 })
 

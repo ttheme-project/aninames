@@ -50,8 +50,8 @@ export function belowSeed(score: number, seed: number | undefined): number {
 
 const INITIAL_JAMO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
 
-export function typing(q: string): [string, string][] {
-  const ranges: [string, string][] = [[q, `${q}${TOP}`]]
+export function typing(q: string): [low: string, high: string, open: boolean][] {
+  const ranges: [string, string, boolean][] = [[q, `${q}${TOP}`, true]]
   const chars = [...q]
   const last = chars.at(-1) ?? ''
   const head = chars.slice(0, -1).join('')
@@ -60,6 +60,7 @@ export function typing(q: string): [string, string][] {
     ranges.push([
       `${head}${String.fromCodePoint(0xac00 + code + 1)}`,
       `${head}${String.fromCodePoint(0xac00 + code + 27)}${TOP}`,
+      false,
     ])
   }
   const conjoined = (last.codePointAt(0) ?? 0) - 0x1100
@@ -68,10 +69,11 @@ export function typing(q: string): [string, string][] {
     ranges.push([
       `${head}${String.fromCodePoint(0xac00 + initial * 588)}`,
       `${head}${String.fromCodePoint(0xac00 + initial * 588 + 587)}${TOP}`,
+      false,
     ])
   }
   const kana = /^([\p{Script=Hiragana}\p{Script=Katakana}ー]+)[a-z]+$/u.exec(q)?.[1]
-  if (kana) ranges.push([kana, `${kana}${TOP}`])
+  if (kana) ranges.push([kana, `${kana}${TOP}`, true])
   return ranges
 }
 
