@@ -540,6 +540,7 @@ function homesOf(
 interface Row {
   entity: string
   text: string
+  flat: string
   lang: string | null
   kind: NameKind
   source: string
@@ -568,7 +569,7 @@ export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<st
     if (seen.has(key)) return
     seen.add(key)
     const variant = unlikely || (qual !== null && !titles.has(titleKey(qual)))
-    rows.push({ entity: entity.id, text, lang, kind: name.kind, source, qual, variant, support: 0 })
+    rows.push({ entity: entity.id, text, flat: flat(text), lang, kind: name.kind, source, qual, variant, support: 0 })
   }
   for (const m of entity.members) {
     if (m.layer !== layer) continue
@@ -588,12 +589,11 @@ export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<st
   }
   const backers = new Map<string, Set<string>>()
   for (const row of rows) {
-    const key = flat(row.text)
-    const set = backers.get(key) ?? new Set<string>()
+    const set = backers.get(row.flat) ?? new Set<string>()
     set.add(row.source)
-    backers.set(key, set)
+    backers.set(row.flat, set)
   }
-  for (const row of rows) row.support = backers.get(flat(row.text))?.size ?? 1
+  for (const row of rows) row.support = backers.get(row.flat)?.size ?? 1
   return rows
 }
 
@@ -674,11 +674,12 @@ function bestOf(
   rows.forEach((row, at) => {
     if (!row.lang || row.qual !== null || row.variant || !written(row.lang, row.text)) return
     const source = SOURCE_ORDER.indexOf(row.source)
+    const spoken = spokenAs(row.text)
     const key = [
-      spokenAs(row.text) === top ? 0 : 1,
+      spoken === top ? 0 : 1,
       KIND_ORDER[row.kind],
       Number(row.text.includes('(') || wordsIn(row.text).some((word) => titled.has(word))),
-      -(backers.get(spokenAs(row.text)) ?? 1),
+      -(backers.get(spoken) ?? 1),
       row.kind === 'official' ? 0 : 1,
       source < 0 ? SOURCE_ORDER.length : source,
       at,
@@ -689,16 +690,16 @@ function bestOf(
   return out
 }
 
-function preferencesOf(entity: Entity, layer: Layer, rows: Row[], titles: Map<string, Set<string>>): Map<Row, number> {
+function preferencesOf(entity: Entity, named: ReadonlyMap<Layer, Row[]>): Map<Row, number> {
   const backers = backersOf(entity)
   const titled = entity.kind === 'character' ? titleWordsOf(entity) : new Set<string>()
   const top = entity.kind === 'character' ? topTagOf(entity) : undefined
-  const others = [...new Set(entity.members.map((m) => m.layer))]
-    .filter((other) => other !== layer)
-    .map((other) => bestOf(namesOf(entity, other, titles), backers, titled, top))
+  const bests = [...named.values()].map((rows) => bestOf(rows, backers, titled, top))
   const out = new Map<Row, number>()
-  for (const [lang, { row, key }] of bestOf(rows, backers, titled, top)) {
-    out.set(row, others.filter((other) => ahead(other.get(lang)?.key ?? [Infinity], key)).length)
+  for (const best of bests) {
+    for (const [lang, { row, key }] of best) {
+      out.set(row, bests.filter((other) => other !== best && ahead(other.get(lang)?.key ?? [Infinity], key)).length)
+    }
   }
   return out
 }
@@ -793,6 +794,7 @@ export function partsOf(text: string): string[] {
 export function schema(db: Database): void {
   db.run('PRAGMA journal_mode = OFF')
   db.run('PRAGMA synchronous = OFF')
+  db.run('PRAGMA cache_size = -262144')
   db.run('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   db.run(
     'CREATE TABLE entities (id TEXT PRIMARY KEY, kind TEXT NOT NULL, medium TEXT, type TEXT, year INTEGER, origin TEXT, genres TEXT, nature TEXT)',
@@ -890,131 +892,153 @@ export async function build(): Promise<void> {
     (work) => resolve('work', work),
     new Set(LAYERS.flatMap((layer) => [...adultWorks[layer]])),
   )
+  const outs: Out[] = []
   for (const layer of LAYERS) {
     const path = join(DIST, `${layer}.sqlite`)
     await rm(path, { force: true })
     const db = new Database(path, { create: true })
     schema(db)
-    const insertEntity = db.prepare(
-      'INSERT INTO entities (id, kind, medium, type, year, origin, genres, nature) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    )
-    const insertFamily = db.prepare('INSERT INTO families (entity, key, tier) VALUES (?, ?, ?)')
-    const insertRef = db.prepare('INSERT INTO refs (entity, ref, rank, tier, own) VALUES (?, ?, ?, ?, ?)')
-    const insertName = db.prepare(
-      'INSERT INTO names (entity, ekind, text, lang, kind, source, flat, latin, qual, variant, support, pref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING rowid',
-    )
-    const insertSound = db.prepare('INSERT INTO sounds (name, entity, key) VALUES (?, ?, ?)')
-    const insertPart = db.prepare('INSERT INTO parts (name, entity, part) VALUES (?, ?, ?)')
-    const insertInitials = db.prepare('INSERT INTO initials (name, entity, key) VALUES (?, ?, ?)')
-    const insertWork = db.prepare('INSERT INTO works (character, work) VALUES (?, ?)')
-    const insertRelated = db.prepare('INSERT INTO related (work, other) VALUES (?, ?)')
-    const insertRank = db.prepare('INSERT INTO ranks (entity, rank) VALUES (?, ?)')
-    const insertAdult = db.prepare('INSERT INTO adults (entity) VALUES (?)')
-    const insertHome = db.prepare('INSERT INTO homes (entity, tag, posts, tier) VALUES (?, ?, ?, ?)')
-    const insertCopyright = db.prepare('INSERT INTO copyrights (entity, tag, tier) VALUES (?, ?, ?)')
-    let nameCount = 0
-    db.transaction(() => {
-      for (const [root, entity] of entities) {
-        if (entity.layer === layer) {
-          const spine = entity.members.find(own)?.entry
-          const dated = entity.members.find((m) => m.entry.year)?.entry
-          const origin = [...new Set(entity.members.flatMap((m) => m.entry.origin ?? []))]
-          const medium = mediumOf(entity)
-          const genres = genresOf(entity)
-          insertEntity.run(
-            entity.id,
-            entity.kind,
-            medium === 'vn' ? 'game' : medium,
-            spine?.type ?? null,
-            spine?.year ?? dated?.year ?? null,
-            origin.length > 0 ? origin.join(' ') : null,
-            genres.length > 0 ? genres.join(' ') : null,
-            entity.nature ?? null,
-          )
-          const family = keys.get(root)
-          if (family) insertFamily.run(entity.id, family.key, family.tier)
-        }
-        const refs = new Map<string, number | null>()
-        const heads = new Set<string>()
-        let best = 0
-        const works = new Set<string>()
-        const related = new Set<string>()
-        for (const m of entity.members) {
-          if (m.layer !== layer) continue
-          refs.set(m.entry.id, Math.max(refs.get(m.entry.id) ?? 0, m.entry.rank ?? 0) || null)
-          if (!m.below) heads.add(m.entry.id)
-          for (const ref of m.entry.refs ?? []) {
-            if (union.find(node(entity.kind, ref)) === root && !refs.has(ref)) refs.set(ref, null)
-          }
-          if (!own(m)) continue
-          if (m.popularity > 0) best = Math.max(best, m.popularity)
-          for (const work of m.entry.works ?? []) {
-            const id = resolve('work', work)
-            if (id) works.add(id)
-          }
-          for (const other of tiesOf(m.entry)) {
-            const id = resolve('work', other)
-            if (id && id !== entity.id) related.add(id)
-          }
-        }
-        const titled =
-          entity.kind === 'work' && entity.members.some(own)
-            ? new Set(entity.members.filter(own).flatMap(ownTitles))
-            : undefined
-        for (const [ref, rank] of refs) {
-          const named = !titled || !ref.startsWith(TAG) || titled.has(tagTitle(ref))
-          insertRef.run(entity.id, ref, rank, heads.has(ref) ? 0 : 1, named ? 1 : 0)
-        }
-        if (best > 0) insertRank.run(entity.id, best)
-        for (const work of works) insertWork.run(entity.id, work)
-        const flagged =
-          entity.kind === 'work'
-            ? adultWorks[layer].has(entity.id)
-            : entity.layer === layer && adultCharacters.has(entity.id)
-        if (flagged) insertAdult.run(entity.id)
-        for (const other of related) {
-          insertRelated.run(entity.id, other)
-          insertRelated.run(other, entity.id)
-        }
-        const rows = namesOf(entity, layer, titles)
-        const prefs = preferencesOf(entity, layer, rows, titles)
-        for (const row of rows) {
-          const inserted = insertName.get(
-            row.entity,
-            entity.kind,
-            row.text,
-            row.lang,
-            row.kind,
-            row.source,
-            flat(row.text),
-            latinKey(row.text),
-            row.qual,
-            row.variant ? 1 : 0,
-            row.support,
-            prefs.get(row) ?? null,
-          ) as { rowid: number }
-          nameCount++
-          for (const key of soundKeys(qualifiers(row.text).base)) insertSound.run(inserted.rowid, row.entity, key)
-          for (const part of partsOf(row.text)) insertPart.run(inserted.rowid, row.entity, part)
-          const key = initials(qualifiers(row.text).base)
-          if ([...key].length >= 2) insertInitials.run(inserted.rowid, row.entity, key)
-        }
+    outs.push({ layer, path, db, insert: statementsOf(db), names: 0 })
+    db.run('BEGIN')
+  }
+  const write = (out: Out, root: string, entity: Entity, rows: Row[], prefs: ReadonlyMap<Row, number>) => {
+    const { layer, insert } = out
+    if (entity.layer === layer) {
+      const spine = entity.members.find(own)?.entry
+      const dated = entity.members.find((m) => m.entry.year)?.entry
+      const origin = [...new Set(entity.members.flatMap((m) => m.entry.origin ?? []))]
+      const medium = mediumOf(entity)
+      const genres = genresOf(entity)
+      insert.entity.run(
+        entity.id,
+        entity.kind,
+        medium === 'vn' ? 'game' : medium,
+        spine?.type ?? null,
+        spine?.year ?? dated?.year ?? null,
+        origin.length > 0 ? origin.join(' ') : null,
+        genres.length > 0 ? genres.join(' ') : null,
+        entity.nature ?? null,
+      )
+      const family = keys.get(root)
+      if (family) insert.family.run(entity.id, family.key, family.tier)
+    }
+    const refs = new Map<string, number | null>()
+    const heads = new Set<string>()
+    let best = 0
+    const works = new Set<string>()
+    const related = new Set<string>()
+    for (const m of entity.members) {
+      if (m.layer !== layer) continue
+      refs.set(m.entry.id, Math.max(refs.get(m.entry.id) ?? 0, m.entry.rank ?? 0) || null)
+      if (!m.below) heads.add(m.entry.id)
+      for (const ref of m.entry.refs ?? []) {
+        if (union.find(node(entity.kind, ref)) === root && !refs.has(ref)) refs.set(ref, null)
       }
-      if (layer === SPINE) {
-        for (const [id, home] of homes) {
-          insertHome.run(id, home.tag, home.posts, home.tier)
-          for (const { tag, tier } of home.also) insertCopyright.run(id, tag, tier)
-        }
+      if (!own(m)) continue
+      if (m.popularity > 0) best = Math.max(best, m.popularity)
+      for (const work of m.entry.works ?? []) {
+        const id = resolve('work', work)
+        if (id) works.add(id)
       }
-      const meta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)')
-      meta.run('layer', layer)
-      meta.run('built', new Date().toISOString())
-      meta.run('sources', (notes.get(layer) ?? []).join('\n'))
-    })()
+      for (const other of tiesOf(m.entry)) {
+        const id = resolve('work', other)
+        if (id && id !== entity.id) related.add(id)
+      }
+    }
+    const titled =
+      entity.kind === 'work' && entity.members.some(own)
+        ? new Set(entity.members.filter(own).flatMap(ownTitles))
+        : undefined
+    for (const [ref, rank] of refs) {
+      const named = !titled || !ref.startsWith(TAG) || titled.has(tagTitle(ref))
+      insert.ref.run(entity.id, ref, rank, heads.has(ref) ? 0 : 1, named ? 1 : 0)
+    }
+    if (best > 0) insert.rank.run(entity.id, best)
+    for (const work of works) insert.work.run(entity.id, work)
+    const flagged =
+      entity.kind === 'work'
+        ? adultWorks[layer].has(entity.id)
+        : entity.layer === layer && adultCharacters.has(entity.id)
+    if (flagged) insert.adult.run(entity.id)
+    for (const other of related) {
+      insert.related.run(entity.id, other)
+      insert.related.run(other, entity.id)
+    }
+    for (const row of rows) {
+      const { lastInsertRowid: name } = insert.name.run(
+        row.entity,
+        entity.kind,
+        row.text,
+        row.lang,
+        row.kind,
+        row.source,
+        row.flat,
+        latinKey(row.text),
+        row.qual,
+        row.variant ? 1 : 0,
+        row.support,
+        prefs.get(row) ?? null,
+      )
+      out.names++
+      const base = qualifiers(row.text).base
+      for (const key of soundKeys(base)) insert.sound.run(name, row.entity, key)
+      for (const part of partsOf(row.text)) insert.part.run(name, row.entity, part)
+      const key = initials(base)
+      if ([...key].length >= 2) insert.initials.run(name, row.entity, key)
+    }
+  }
+  for (const [root, entity] of entities) {
+    const named = new Map(
+      [...new Set(entity.members.map((m) => m.layer))].map((layer) => [layer, namesOf(entity, layer, titles)]),
+    )
+    const prefs = preferencesOf(entity, named)
+    for (const out of outs) write(out, root, entity, named.get(out.layer) ?? [], prefs)
+  }
+  for (const { layer, path, db, insert, names } of outs) {
+    if (layer === SPINE) {
+      for (const [id, home] of homes) {
+        insert.home.run(id, home.tag, home.posts, home.tier)
+        for (const { tag, tier } of home.also) insert.copyright.run(id, tag, tier)
+      }
+    }
+    const meta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)')
+    meta.run('layer', layer)
+    meta.run('built', new Date().toISOString())
+    meta.run('sources', (notes.get(layer) ?? []).join('\n'))
+    db.run('COMMIT')
     indexes(db)
     db.close()
-    const size = Bun.file(path).size
-    console.log(`build: ${layer}.sqlite ${nameCount} names, ${(size / 1e6).toFixed(1)} MB`)
+    console.log(`build: ${layer}.sqlite ${names} names, ${(Bun.file(path).size / 1e6).toFixed(1)} MB`)
   }
   console.log(`build: done in ${((performance.now() - started) / 1000).toFixed(1)} s`)
+}
+
+interface Out {
+  layer: Layer
+  path: string
+  db: Database
+  insert: ReturnType<typeof statementsOf>
+  names: number
+}
+
+function statementsOf(db: Database) {
+  return {
+    entity: db.prepare(
+      'INSERT INTO entities (id, kind, medium, type, year, origin, genres, nature) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ),
+    family: db.prepare('INSERT INTO families (entity, key, tier) VALUES (?, ?, ?)'),
+    ref: db.prepare('INSERT INTO refs (entity, ref, rank, tier, own) VALUES (?, ?, ?, ?, ?)'),
+    name: db.prepare(
+      'INSERT INTO names (entity, ekind, text, lang, kind, source, flat, latin, qual, variant, support, pref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ),
+    sound: db.prepare('INSERT INTO sounds (name, entity, key) VALUES (?, ?, ?)'),
+    part: db.prepare('INSERT INTO parts (name, entity, part) VALUES (?, ?, ?)'),
+    initials: db.prepare('INSERT INTO initials (name, entity, key) VALUES (?, ?, ?)'),
+    work: db.prepare('INSERT INTO works (character, work) VALUES (?, ?)'),
+    related: db.prepare('INSERT INTO related (work, other) VALUES (?, ?)'),
+    rank: db.prepare('INSERT INTO ranks (entity, rank) VALUES (?, ?)'),
+    adult: db.prepare('INSERT INTO adults (entity) VALUES (?)'),
+    home: db.prepare('INSERT INTO homes (entity, tag, posts, tier) VALUES (?, ?, ?, ?)'),
+    copyright: db.prepare('INSERT INTO copyrights (entity, tag, tier) VALUES (?, ?, ?)'),
+  }
 }
