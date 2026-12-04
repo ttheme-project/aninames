@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import fc from 'fast-check'
 import { type AuthorityWork, authorityProblems, readAuthority, readWork } from '../src/authority.ts'
 import { entryOf } from '../src/sources/fribb.ts'
 
@@ -92,6 +93,24 @@ test('a lead names the work or one of its characters', () => {
 
 test('the authority in this repository holds together', () => {
   expect(readAuthority().length).toBeGreaterThan(0)
+})
+
+test('a TMDB number in the id map, one or a list, becomes one id of the first number, a series before a film', () => {
+  const ids = fc.option(
+    fc.oneof(
+      fc.integer({ min: 1, max: 9_999_999 }),
+      fc.array(fc.integer({ min: 1, max: 9_999_999 }), { minLength: 1 }),
+    ),
+    { nil: undefined },
+  )
+  const first = (value: number | number[]) => (Array.isArray(value) ? value[0] : value)
+  fc.assert(
+    fc.property(ids, ids, (tv, movie) => {
+      const id = entryOf({ anilist_id: 1, themoviedb_id: { ...(tv ? { tv } : {}), ...(movie ? { movie } : {}) } })?.id
+      expect(id).toBe(tv ? `tmdb:tv/${first(tv)}` : movie ? `tmdb:movie/${first(movie)}` : undefined)
+      if (id) expect(id).toMatch(/^tmdb:(tv|movie)\/[1-9][0-9]*$/)
+    }),
+  )
 })
 
 test('the id map gives a work its TMDB number through the numbers it shares', () => {

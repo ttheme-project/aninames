@@ -781,7 +781,7 @@ function homesInFamilies(
   return added
 }
 
-function partsOf(text: string): string[] {
+export function partsOf(text: string): string[] {
   const tokens = qualifiers(text)
     .base.split(/[\s・·_=＝]+/)
     .map(partKey)

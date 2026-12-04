@@ -1,6 +1,11 @@
+import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { lostFrom } from '../src/audit.ts'
-import { adultCharactersOf, genresFrom } from '../src/build.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import fc from 'fast-check'
+import { brokenRules, lostFrom } from '../src/audit.ts'
+import { adultCharactersOf, genresFrom, schema } from '../src/build.ts'
 import {
   dominantOf,
   familyKeysOf,
@@ -166,6 +171,35 @@ test('a character is adult only when every work it is in, in any layer, is adult
   expect([...found]).toEqual(['c/parody'])
 })
 
+test('whatever members a character is split into, it is adult exactly when it has works and every one is adult', () => {
+  const ref = fc.nat(6).map((n): Ref => `bangumi:${n}`)
+  fc.assert(
+    fc.property(
+      fc.array(fc.array(ref, { maxLength: 4 }), { minLength: 1, maxLength: 3 }),
+      fc.uniqueArray(ref, { maxLength: 7 }),
+      fc.uniqueArray(ref, { maxLength: 7 }),
+      (members, adult, unknown) => {
+        const resolve = (work: string) => (unknown.includes(work as Ref) ? undefined : `w/${work}`)
+        const verdict = (split: Ref[][]) =>
+          adultCharactersOf(
+            [
+              {
+                id: 'c/x',
+                kind: 'character',
+                members: split.map((works) => ({ entry: { id: 'vndb:c1', names: [], works } })),
+              },
+            ],
+            resolve,
+            new Set(adult.map((work) => `w/${work}`)),
+          ).has('c/x')
+        const works = members.flat().filter((work) => resolve(work) !== undefined)
+        expect(verdict(members)).toBe(works.length > 0 && works.every((work) => adult.includes(work)))
+        expect(verdict([members.flat()])).toBe(verdict(members))
+      },
+    ),
+  )
+})
+
 test('a symbol that names another work keeps its title apart, and other punctuation does not', () => {
   expect(titleName('呪術廻戦≡')).not.toBe(titleName('呪術廻戦'))
   expect(titleName('∀ガンダム')).not.toBe(titleName('ガンダム'))
@@ -176,6 +210,42 @@ test('a work with its own tag and an anime proper outrank a trailer', () => {
   expect(priorOf('anime', 'UNKNOWN', false)).toBe(0)
   expect(priorOf('game', 'GAME', true)).toBeGreaterThan(priorOf('anime', 'UNKNOWN', false))
   expect(priorOf('anime', 'TV', true)).toBeGreaterThan(priorOf('anime', 'TV', false))
+})
+
+test('an audit names each rule a build breaks: a name from another layer, an entity off the spine, a Bangumi id held twice, an adult with no works, a one-way tie', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
+  try {
+    const open = (layer: string) => {
+      const db = new Database(join(dir, `${layer}.sqlite`), { create: true })
+      schema(db)
+      return db
+    }
+    const [spine, core] = [open('unlicensed'), open('core')]
+    spine.run(
+      "INSERT INTO entities (id, kind) VALUES ('w/bangumi:1', 'work'), ('w/bangumi:2', 'work'), ('c/bangumi:3', 'character')",
+    )
+    spine.run("INSERT INTO works (character, work) VALUES ('c/bangumi:3', 'w/bangumi:1')")
+    expect(await brokenRules(dir)).toEqual([])
+    const name = core.prepare(
+      "INSERT INTO names (entity, ekind, text, kind, source, flat, latin, variant, support) VALUES (?, 'work', 'Star', 'main', ?, 'star', 'star', 0, 1)",
+    )
+    name.run('w/bangumi:1', 'bangumi')
+    name.run('w/bangumi:9', 'wikidata')
+    spine.run("INSERT INTO refs (entity, ref, tier, own) VALUES ('w/bangumi:1', 'bangumi:2', 0, 1)")
+    spine.run("INSERT INTO adults (entity) VALUES ('c/bangumi:3')")
+    spine.run("INSERT INTO related (work, other) VALUES ('w/bangumi:1', 'w/bangumi:2')")
+    expect(await brokenRules(dir)).toEqual([
+      '1 names in core come from another layer',
+      '1 entities core names are not unlicensed entities',
+      '1 entities hold the id of another Bangumi entity of their kind',
+      '1 characters are adult or not against their works',
+      '1 ties between works run one way',
+    ])
+    spine.close()
+    core.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('an audit fails a table that lost a tenth of its rows, not one that lost less nor a source whose day is gone', () => {

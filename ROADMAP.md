@@ -80,6 +80,16 @@ Since 0.9 (2026-11-11) a search ranks from the key rows of its first round (each
 
 - Effort: small to medium each.
 
+## What the keys leave out
+
+### 10. Titles in another Han form, and qualifiers inside qualifiers
+
+Measured on 2026-12-04 on the 11-03 stage:
+
+- Only the keys that attach works and characters to Bangumi fold Han variants. A copyright tag's title keys (`titleName`) do not, so 212 of the tags' 10,822 Japanese titles meet a Bangumi title only once folded. Most are Chinese titles (艦隊收藏, 寶可夢, 崩壞). Folding them would give some tags more works to choose from, so it needs a rebuild compared tag by tag before it goes in.
+- `qualifiers()` takes the first `(` to the first `)`. So 1,130 of 4.27 million names keep a stray `)` in the base they are also listed under. 1,087 of them are Danbooru's, 519 of its 168,213 tags, mostly artists' own characters: `douki-chan_(yomu_(sgt_epper))` is listed as `douki-chan)` with the cut qualifier `yomu_(sgt_epper`. Keys drop the bracket, so search finds them as before. What is wrong is the name a card shows and the qualifier. In the samples that qualifier names an artist, which matches no work title whether cut or whole.
+- Effort: small each, plus a rebuild and an eval and probe comparison.
+
 ## Order
 
 As a consumer needs them.

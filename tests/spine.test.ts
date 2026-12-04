@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import fc from 'fast-check'
 import type { Staged } from '../src/build.ts'
 import type { Entry } from '../src/model.ts'
 import { characterKey, link, nestedIn } from '../src/spine.ts'
@@ -102,6 +103,21 @@ test('only Bangumi makes entities; others join one by an id, a title or a name n
   expect(anchor('character', 'danbooru:rem_(re:zero)')).toBe('character|bangumi:1')
   expect(anchor('character', 'danbooru:gotoh_hitori')).toBe('character|bangumi:3')
   expect(anchor('character', 'danbooru:rem_(cosplay)')).toBeUndefined()
+})
+
+test('a Latin name nests in another exactly when its words are a part of the other’s, never by letters inside a word', () => {
+  const key = (words: string[]) => `latin|${[...words].sort().join(' ')}`
+  const words = fc.uniqueArray(fc.constantFrom('arc', 'jeanne', 'dark', 'alter', 'rin', 'karin', 'tohsaka', 'aka'), {
+    minLength: 1,
+    maxLength: 5,
+  })
+  fc.assert(
+    fc.property(words, words, (long, short) => {
+      const inside = short.every((word) => long.includes(word))
+      expect(nestedIn(key(long), key(short))).toBe(inside && short.length < long.length)
+    }),
+    { numRuns: 500 },
+  )
 })
 
 test('a name nests in a longer one of its script, by its words in Latin', () => {

@@ -2,11 +2,23 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import fc from 'fast-check'
 import { type Rows, View } from '../src/client/chunks.ts'
-import { BOOK, CHARACTER, FORMAT, KEY_TABLES, type KeyRow, pack, present, readManifest } from '../src/client/format.ts'
+import {
+  BOOK,
+  CHARACTER,
+  chunkOf,
+  FORMAT,
+  KEY_TABLES,
+  type KeyRow,
+  pack,
+  present,
+  readManifest,
+} from '../src/client/format.ts'
 import { decode, Names } from '../src/client/names.ts'
 import { compare } from '../src/client/order.ts'
-import { fileSource } from '../src/client/source.ts'
+import { fileSource, httpSource } from '../src/client/source.ts'
 import { Writer } from '../src/files.ts'
 import { reversed } from '../src/text.ts'
 
@@ -19,6 +31,53 @@ test('keys sort by code point like SQLite and UTF-8 bytes, not by UTF-16 unit', 
   expect(compare('', '\u{1F600}')).toBeLessThan(0)
   expect(compare('￿', '\u{10000}')).toBeLessThan(0)
   expect('\u{1F600}' < '').toBe(true)
+})
+
+test('whatever a file holds, the client reads rows of the shape it expects or refuses it, and never inflates past its limit', () => {
+  const path = `${GEN}/unlicensed/flat/0.json.gz`
+  fc.assert(
+    fc.property(
+      fc.oneof(fc.jsonValue(), fc.array(fc.array(fc.jsonValue(), { maxLength: 4 }), { maxLength: 9 })),
+      (value) => {
+        let rows: Rows | undefined
+        try {
+          rows = decode(path, gzipSync(JSON.stringify(value) ?? 'null'))
+        } catch (error) {
+          expect((error as Error).message).toStartWith('aninames:')
+          return
+        }
+        for (const row of rows as KeyRow[]) {
+          expect(typeof row[0]).toBe('string')
+          expect(row.slice(1, 7).every((cell) => Number.isSafeInteger(cell))).toBe(true)
+          expect(row[1]).toBeGreaterThanOrEqual(0)
+          expect(row[8] === undefined || row[8].every((cell) => Number.isSafeInteger(cell) && cell >= 0)).toBe(true)
+        }
+      },
+    ),
+    { numRuns: 500 },
+  )
+  const chunk = JSON.stringify(chunkOf([['a', 0, 1000, 8, 0, 0, 0]], false))
+  expect(decode(path, gzipSync(chunk))).toHaveLength(1)
+  const bomb = Buffer.alloc(65 * 2 ** 20, ' ')
+  bomb.write(chunk.slice(0, -1))
+  bomb.write(']', bomb.length - 1)
+  expect(() => decode(path, gzipSync(bomb, { level: 1 }))).toThrow('is not a chunk file')
+})
+
+test('a file larger than the limit is refused while it streams, whatever its headers say', async () => {
+  let sent = 0
+  const large = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= 100 * 2 ** 20) return controller.close()
+      sent += 2 ** 20
+      controller.enqueue(new Uint8Array(2 ** 20))
+    },
+  })
+  const source = httpSource('https://names.example', {
+    fetch: (async () => new Response(large)) as unknown as typeof fetch,
+  })
+  await expect(source.file(`${GEN}/unlicensed/flat/0.json.gz`)).rejects.toThrow('is larger than')
+  expect(sent).toBeLessThan(70 * 2 ** 20)
 })
 
 test('range lookups find equal keys that straddle chunk files', async () => {

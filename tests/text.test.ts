@@ -1,5 +1,27 @@
 import { expect, test } from 'bun:test'
-import { flat, hangulForms, kanaToHangul, kanaToRomaji, latinKey, qualifiers, soundKeys } from '../src/text.ts'
+import fc from 'fast-check'
+import {
+  flat,
+  hangulForms,
+  kanaToHangul,
+  kanaToRomaji,
+  latinKey,
+  qualifiers,
+  soundKeys,
+  titleKey,
+} from '../src/text.ts'
+
+test('title keys keep every word apart, doubled letters and numerals included, whatever their order', () => {
+  const word = fc.stringMatching(/^[iou1]{1,3}$/)
+  fc.assert(
+    fc.property(fc.array(word, { maxLength: 3 }), word, word, (title, a, b) => {
+      const key = (last: string) => titleKey([...title, last].join(' '))
+      expect(key(a) === key(b)).toBe(a === b)
+      expect(titleKey([...title].reverse().join(' '))).toBe(titleKey(title.join(' ')))
+    }),
+    { numRuns: 1000 },
+  )
+})
 
 test('kana becomes Hepburn romaji', () => {
   expect(kanaToRomaji('ごとう ひとり')).toBe('gotou hitori')

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { FORMAT, manifestPaths, readManifest } from './client/format.ts'
 import { decode, Names } from './client/names.ts'
 import { fileSource, httpSource, type Source } from './client/source.ts'
-import { LAYERS } from './model.ts'
+import { LAYERS, SPINE } from './model.ts'
 import { dated } from './pack.ts'
 import { FROZEN, type Frozen, forms, workOf } from './probe.ts'
 import { Index } from './search.ts'
@@ -75,6 +75,58 @@ async function lostIds(dir: string): Promise<string[]> {
   const lost = ids.filter((id) => !has.get(id))
   db.close()
   return lost.length > ids.length * (1 - LEAST_KEPT) ? [`${lost.length} of ${ids.length} sampled ids are gone`] : []
+}
+
+export async function brokenRules(dir: string): Promise<string[]> {
+  const db = new Database(join(dir, `${SPINE}.sqlite`), { readonly: true })
+  const others = LAYERS.filter((layer) => layer !== SPINE && existsSync(join(dir, `${layer}.sqlite`)))
+  for (const layer of others) db.run(`ATTACH DATABASE ? AS ${layer}`, [join(dir, `${layer}.sqlite`)])
+  const layerOf = new Map((await pick([])).map((source) => [source.name, source.layer]))
+  const failed: string[] = []
+  const check = (what: string, sql: string) => {
+    const n = db.query<{ n: number }, []>(sql).get()?.n ?? 0
+    if (n > 0) failed.push(`${n} ${what}`)
+  }
+  for (const layer of [SPINE, ...others]) {
+    const at = layer === SPINE ? 'main' : layer
+    const own = [...layerOf].flatMap(([name, of]) => (of === layer ? [`'${name}'`] : [])).join(', ')
+    check(
+      `names in ${layer} come from another layer`,
+      `SELECT count(*) AS n FROM ${at}.names WHERE source NOT IN (${own})`,
+    )
+    if (layer === SPINE) continue
+    check(
+      `entities ${layer} names are not ${SPINE} entities`,
+      `SELECT count(DISTINCT entity) AS n FROM ${at}.names WHERE entity NOT IN (SELECT id FROM main.entities)`,
+    )
+    check(
+      `homes in ${layer}`,
+      `SELECT (SELECT count(*) FROM ${at}.homes) + (SELECT count(*) FROM ${at}.copyrights) AS n`,
+    )
+  }
+  const refs = ['main', ...others].map((at) => `SELECT entity, ref FROM ${at}.refs`).join(' UNION ')
+  check(
+    'entities hold the id of another Bangumi entity of their kind',
+    `SELECT count(*) AS n FROM (${refs}) r JOIN main.entities e ON e.id = substr(r.entity, 1, 2) || r.ref
+     WHERE r.ref GLOB 'bangumi:*' AND e.id <> r.entity`,
+  )
+  check(
+    'characters are adult or not against their works',
+    `SELECT count(*) AS n FROM main.entities e WHERE e.kind = 'character'
+     AND (e.id IN (SELECT entity FROM main.adults)) <> (EXISTS (SELECT 1 FROM main.works w WHERE w.character = e.id)
+       AND NOT EXISTS (SELECT 1 FROM main.works w WHERE w.character = e.id AND w.work NOT IN (SELECT entity FROM main.adults)))`,
+  )
+  check(
+    'ties between works run one way',
+    'SELECT count(*) AS n FROM main.related r WHERE NOT EXISTS (SELECT 1 FROM main.related s WHERE s.work = r.other AND s.other = r.work)',
+  )
+  check(
+    'works or ties name no entity',
+    `SELECT (SELECT count(*) FROM main.works WHERE work NOT IN (SELECT id FROM main.entities))
+     + (SELECT count(*) FROM main.related WHERE work NOT IN (SELECT id FROM main.entities) OR other NOT IN (SELECT id FROM main.entities)) AS n`,
+  )
+  db.close()
+  return failed
 }
 
 async function rows(file: string): Promise<string[][]> {
@@ -207,7 +259,12 @@ export async function audit(dir: string, previous?: string, published: readonly 
   if (previous && existsSync(previous)) {
     failed.push(...lostFrom(JSON.parse(readFileSync(previous, 'utf8')) as Stats, stats))
   } else console.log('audit: no previous stats to compare with')
-  failed.push(...(await lostIds(dir)), ...(await lostTags(dir)), ...(await lostRanking(dir)))
+  failed.push(
+    ...(await brokenRules(dir)),
+    ...(await lostIds(dir)),
+    ...(await lostTags(dir)),
+    ...(await lostRanking(dir)),
+  )
   const source: Source = fileSource(site)
   const names = new Names(source) as unknown as Client
   failed.push(...(await contract(names)).map((what) => `this client: ${what}`), ...(await lostLeads(names)))
