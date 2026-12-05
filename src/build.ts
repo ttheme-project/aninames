@@ -551,6 +551,8 @@ interface Row {
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
+const ADDRESS = /^https?:\/\//i
+
 function langIn(lang: string | null, text: string): string | null {
   if (lang === null || lang === 'ja' || lang === 'ko' || lang === 'zh' || lang.startsWith('zh-')) return lang
   if (!CJK.test(text)) return lang
@@ -563,7 +565,7 @@ export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<st
   const seen = new Set<string>()
   const push = (name: Name, source: string, qual: string | null, unlikely = false) => {
     const text = name.text.normalize('NFC').trim()
-    if (!text) return
+    if (!text || ADDRESS.test(text)) return
     const lang = langIn(name.lang ?? null, text)
     const key = `${text}\u0000${lang ?? ''}\u0000${name.kind}`
     if (seen.has(key)) return

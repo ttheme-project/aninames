@@ -94,6 +94,10 @@ export async function brokenRules(dir: string): Promise<string[]> {
       `names in ${layer} come from another layer`,
       `SELECT count(*) AS n FROM ${at}.names WHERE source NOT IN (${own})`,
     )
+    check(
+      `names in ${layer} are web addresses`,
+      `SELECT count(*) AS n FROM ${at}.names WHERE text LIKE 'http://%' OR text LIKE 'https://%'`,
+    )
     if (layer === SPINE) continue
     check(
       `entities ${layer} names are not ${SPINE} entities`,

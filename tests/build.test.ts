@@ -233,6 +233,27 @@ test('a kana name gets the same generated spellings whatever language a source l
   )
 })
 
+test('a name that is a web address never reaches a file, and a title that only holds :// does', () => {
+  const texts = namesOf(
+    {
+      id: 'w/bangumi:1',
+      kind: 'work',
+      layer: 'unlicensed',
+      members: ['https://acg.gamer.com.tw/acgDetail.php?s=140236', '未踏召喚://ブラッドサイン', 'WWW.WORKING!!'].map(
+        (text) => ({
+          source: 'aod',
+          layer: 'core',
+          entry: { id: 'mal:1', kind: 'work', names: [{ text, kind: 'synonym' }] },
+          popularity: 0,
+        }),
+      ),
+    },
+    'core',
+    new Map(),
+  ).map((row) => row.text)
+  expect(texts).toEqual(['未踏召喚://ブラッドサイン', 'WWW.WORKING!!'])
+})
+
 test('a symbol that names another work keeps its title apart, and other punctuation does not', () => {
   expect(titleName('呪術廻戦≡')).not.toBe(titleName('呪術廻戦'))
   expect(titleName('∀ガンダム')).not.toBe(titleName('ガンダム'))
@@ -245,7 +266,7 @@ test('a work with its own tag and an anime proper outrank a trailer', () => {
   expect(priorOf('anime', 'TV', true)).toBeGreaterThan(priorOf('anime', 'TV', false))
 })
 
-test('an audit names each rule a build breaks: a name from another layer, an entity off the spine, a Bangumi id held twice, an adult with no works, a one-way tie', async () => {
+test('an audit names each rule a build breaks: a name from another layer, a web address, an entity off the spine, a Bangumi id held twice, an adult with no works, a one-way tie', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
   try {
     const open = (layer: string) => {
@@ -264,11 +285,15 @@ test('an audit names each rule a build breaks: a name from another layer, an ent
     )
     name.run('w/bangumi:1', 'bangumi')
     name.run('w/bangumi:9', 'wikidata')
+    core.run(
+      "INSERT INTO names (entity, ekind, text, kind, source, flat, latin, variant, support) VALUES ('w/bangumi:1', 'work', 'https://example.test/art.png', 'synonym', 'aod', 'x', 'x', 0, 1)",
+    )
     spine.run("INSERT INTO refs (entity, ref, tier, own) VALUES ('w/bangumi:1', 'bangumi:2', 0, 1)")
     spine.run("INSERT INTO adults (entity) VALUES ('c/bangumi:3')")
     spine.run("INSERT INTO related (work, other) VALUES ('w/bangumi:1', 'w/bangumi:2')")
     expect(await brokenRules(dir)).toEqual([
       '1 names in core come from another layer',
+      '1 names in core are web addresses',
       '1 entities core names are not unlicensed entities',
       '1 entities hold the id of another Bangumi entity of their kind',
       '1 characters are adult or not against their works',
