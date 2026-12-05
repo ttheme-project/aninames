@@ -45,11 +45,11 @@ description = "compile the client library into lib/ for the npm package"
 run = ["rm -rf lib", "tsc -p tsconfig.lib.json", "bun src/cli.ts authority lib/authority.json"]
 
 [tasks.search]
-description = "search the built layers: mise run search <query>"
+description = "search the built layers: mise run search <query> (ANINAMES_LAYERS=unlicensed,kowiki limits the layers, here and in eval, probe and compare)"
 run = "bun src/cli.ts search"
 
 [tasks.eval]
-description = "run the golden queries against the built layers"
+description = "run the golden queries against the built layers and report ttheme's tags and homes (ANINAMES_MISSES=1 lists what missed, here and in probe, compare and silver)"
 run = "bun src/cli.ts eval"
 
 [tasks.probe]
@@ -65,7 +65,7 @@ description = "rebuild src/han.txt, the Han variants every merge key folds into 
 run = "bun src/cli.ts han"
 
 [tasks.test]
-description = "unit tests"
+description = "unit tests; property tests run one fixed seed, and ANINAMES_SEED=<n> tries others, worth a few after changing the engine, the file format or a key"
 run = "bun test --timeout 60000"
 
 [tasks.check]

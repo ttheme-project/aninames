@@ -1,17 +1,6 @@
 # Roadmap
 
-What to improve next, each with what was seen or measured when it came up (2026-11-02, UTC). Since 2026-11-01 Bangumi is the spine: only its works and characters are entities and only its data gives structure; every other source attaches names, ids and tags. The first group keeps the releases running; the second fixes what a consumer shows; the last guards against regressions. Effort is a rough guess: small, medium or large.
-
-## Keep the build and the releases running
-
-### 1. Danbooru is frozen at 2026-10-03
-
-Danbooru has refused scripted requests (Cloudflare 403) since 2026-10-30, so builds stage the 10-03 raw data and read the post counts in `data/copyrights.json.gz`, counted once from a public copy. Since the spine it only supplies tags, aliases and post counts, never entities, so a frozen Danbooru no longer changes what the index holds; tags created since then are missing, and 2,339 tags with 50+ posts that no Bangumi character took on 2026-11-01 have no counts, and `tagged` and `cast` order by older post counts.
-
-- The public copy `scripts/copyrights.py` reads was last modified 2026-08-09 (checked 2026-11-02), older than the 10-03 tags, so running it again gains nothing until a newer copy appears.
-- Options: an API key (an account owner's), or Danbooru's BigQuery export (tags, aliases, implications).
-- On 2026-11-11 Danbooru is in maintenance and its servers do not answer, so no request is worth sending until it is back. The release notes (`NOTICE.md`) and `stats.json` say the day its data is from, and the audit warns once that is two weeks behind the build; it never fails a release.
-- Effort: medium.
+What to improve next, each with what was seen or measured when it came up (2026-11-02, UTC). Since 2026-11-01 Bangumi is the spine: only its works and characters are entities and only its data gives structure; every other source attaches names, ids and tags. The first group fixes what a consumer shows; the rest guard against regressions and cost. Effort is a rough guess: small, medium or large.
 
 ## What a consumer shows
 
