@@ -9,10 +9,36 @@
     "indentStyle": "space",
     "lineWidth": 120
   },
+  "linter": {
+    "rules": {
+      "correctness": {
+        "useImportExtensions": "error"
+      }
+    }
+  },
   "javascript": {
     "formatter": {
       "semicolons": "asNeeded",
       "quoteStyle": "single"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**", "!src/net.ts", "!src/client/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "A build-side request goes through request(), json() or download() in src/net.ts: they send USER_AGENT, and download() writes a .part file it renames."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

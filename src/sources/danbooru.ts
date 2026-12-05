@@ -1,7 +1,7 @@
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Entry, type Name, ref, type Source, USER_AGENT } from '../model.ts'
-import { fresh, json, sleep } from '../net.ts'
+import { fresh, json, reasonOf, sleep } from '../net.ts'
 import { flat, hasHangul, hasKanji, qualifiers } from '../text.ts'
 
 const HOST = (process.env.ANINAMES_DANBOORU ?? 'https://danbooru.donmai.us').replace(/\/+$/, '')
@@ -134,7 +134,7 @@ async function get<T>(url: string): Promise<T> {
       failure = error
     }
   }
-  const reason = failure instanceof Error ? failure.message.replace(/^aninames: /, '') : String(failure)
+  const reason = reasonOf(failure)
   throw new Error(
     `aninames: ${url} failed ${TRIES} times (${reason}); ANINAMES_DANBOORU_USER names the account danbooru asks for, and ANINAMES_DANBOORU another Danbooru host`,
   )
@@ -296,7 +296,7 @@ export default {
     } catch (error) {
       const kept = await Promise.all(Object.values(FILES).map((file) => Bun.file(join(raw, file)).exists()))
       if (!known || !kept.every(Boolean)) throw error
-      const reason = error instanceof Error ? error.message.replace(/^aninames: /, '') : String(error)
+      const reason = reasonOf(error)
       console.log(`::warning::danbooru did not answer (${reason}); staging its raw files from ${known.date}`)
       return
     }

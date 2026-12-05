@@ -1,8 +1,8 @@
 import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Entry, Kind, Name, Namespace, Nature, Ref, Source } from '../model.ts'
-import { ref, USER_AGENT } from '../model.ts'
-import { sleep } from '../net.ts'
+import { ref } from '../model.ts'
+import { reasonOf, request, sleep } from '../net.ts'
 
 const MOST_WAIT = 120
 
@@ -310,10 +310,9 @@ interface Results {
 }
 
 async function ask(endpoint: Endpoint, query: string, again = true): Promise<{ text: string; rows: number }> {
-  const res = await fetch(endpoint.url, {
+  const res = await request(endpoint.url, {
     method: 'POST',
     headers: {
-      'User-Agent': USER_AGENT,
       Accept: 'application/sparql-results+json',
       'Content-Type': 'application/x-www-form-urlencoded',
     },
@@ -329,7 +328,7 @@ async function ask(endpoint: Endpoint, query: string, again = true): Promise<{ t
   }
   if (!res.ok) {
     await res.body?.cancel()
-    throw new Error(`answered ${res.status}`)
+    throw new Error(`aninames: answered ${res.status}`)
   }
   const text = await res.text()
   let rows: number | undefined
@@ -341,7 +340,7 @@ async function ask(endpoint: Endpoint, query: string, again = true): Promise<{ t
     return ask(endpoint, query, false)
   }
   if (rows === undefined) {
-    throw new Error('answered without results')
+    throw new Error('aninames: answered without results')
   }
   return { text, rows }
 }
@@ -354,7 +353,7 @@ async function fetchLinks(raw: string): Promise<void> {
   const endpoint = ENDPOINTS.at(-1) as Endpoint
   for (const { file, pattern } of LINKS) {
     await save(raw, linksQuery(pattern), file, endpoint, new Date().toISOString()).catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = reasonOf(error)
       console.log(`::warning::wikidata ${file} failed on ${endpoint.name} (${reason}); staging its last answer`)
     })
   }
@@ -426,7 +425,7 @@ async function fetchAll(raw: string): Promise<void> {
         const at = new Date().toISOString()
         answer = await save(raw, sparql(query, endpoint, linked ?? []), query.file, endpoint, at).catch(
           (error: unknown) => {
-            const reason = error instanceof Error ? error.message : String(error)
+            const reason = reasonOf(error)
             console.log(`wikidata ${query.file}: ${endpoint.name} ${reason}`)
             misses.push({ file: query.file, endpoint: endpoint.name, at, error: reason })
             return undefined

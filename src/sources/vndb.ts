@@ -2,18 +2,8 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
-import {
-  type Entry,
-  type Name,
-  type NameKind,
-  type Ref,
-  ROLES,
-  type Role,
-  ref,
-  type Source,
-  USER_AGENT,
-} from '../model.ts'
-import { download } from '../net.ts'
+import { type Entry, type Name, type NameKind, type Ref, ROLES, type Role, ref, type Source } from '../model.ts'
+import { download, request } from '../net.ts'
 import { hasHangul, hasKanji } from '../text.ts'
 
 const BASE = 'https://dl.vndb.org/dump/'
@@ -86,7 +76,7 @@ interface Work {
 type Row<C extends readonly string[]> = { [K in keyof C]: string }
 
 async function latest(): Promise<string> {
-  const res = await fetch(BASE, { headers: { 'User-Agent': USER_AGENT } })
+  const res = await request(BASE)
   if (!res.ok) {
     throw new Error(`aninames: ${BASE} answered ${res.status}`)
   }

@@ -2,9 +2,13 @@ import { mkdir, rename, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { USER_AGENT } from './model.ts'
 
+export function request(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...init.headers } })
+}
+
 export async function download(url: string, path: string, headers: Record<string, string> = {}): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers } })
+  const res = await request(url, { headers })
   if (!res.ok || !res.body) {
     throw new Error(`aninames: ${url} answered ${res.status}`)
   }
@@ -21,11 +25,15 @@ export async function fresh(path: string, days: number): Promise<boolean> {
 }
 
 export async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...init.headers } })
+  const res = await request(url, init)
   if (!res.ok) {
     throw new Error(`aninames: ${url} answered ${res.status}`)
   }
   return (await res.json()) as T
+}
+
+export function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message.replace(/^aninames: /, '') : String(error)
 }
 
 export function sleep(ms: number): Promise<void> {
