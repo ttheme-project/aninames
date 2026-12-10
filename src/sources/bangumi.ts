@@ -134,6 +134,8 @@ const ADAPTATION = 1
 
 const GENRE_FIELD = '游戏类型'
 
+const STEAM_APP = /store\.steampowered\.com\/app\/([1-9]\d*)/
+
 const RHYTHM = /(?<![a-z])v?r?mug(?![a-z])|音乐游戏|音樂遊戲|音游|リズムゲーム|音ゲー|rhythm|节奏/i
 
 const ADVENTURE = /(?<![a-z])(?:adv|avg|vn)(?![a-z])|visual novel|视觉小说|ノベル|アドベンチャー|galgame/i
@@ -266,6 +268,11 @@ function refsOf(found: readonly Field[], list: string, pattern: RegExp): Ref[] {
   return [...new Set(out)]
 }
 
+function steamOf(found: readonly Field[]): Ref[] {
+  const apps = found.flatMap(([, , value]) => STEAM_APP.exec(value)?.[1] ?? [])
+  return [...new Set(apps)].map((app) => ref('steam', app))
+}
+
 function typeOf(subject: Subject): string | undefined {
   if (subject.type === 2) return ANIME[subject.platform] ?? 'UNKNOWN'
   if (subject.type === 4) return 'GAME'
@@ -299,7 +306,7 @@ function workOf(subject: Subject, type: string, chinese: boolean): Entry {
     rank: Object.values(subject.favorite ?? {}).reduce((sum, count) => sum + count, 0),
     type,
   }
-  const refs = refsOf(found, '链接', /vndb\.org\/(v\d+)/)
+  const refs = [...refsOf(found, '链接', /vndb\.org\/(v\d+)/), ...steamOf(found)]
   if (refs.length > 0) entry.refs = refs
   if (subject.nsfw) entry.adult = true
   const year = Number(subject.date?.slice(0, 4))
@@ -385,7 +392,10 @@ const source: Source = {
       const region = regionOf(subject.meta_tags ?? [])
       const entry = workOf(subject, type, region === 'zh')
       const kept =
-        cast.has(subject.id) || entry.refs || (entry.rank ?? 0) >= GAME_FAVORITES || entry.genres?.includes('rhythm')
+        cast.has(subject.id) ||
+        entry.refs?.some((id) => id.startsWith('vndb:')) ||
+        (entry.rank ?? 0) >= GAME_FAVORITES ||
+        entry.genres?.includes('rhythm')
       if (type === 'GAME' && !kept) continue
       works.set(subject.id, { rank: entry.rank ?? 0, region })
       entries.set(subject.id, entry)

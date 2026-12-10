@@ -60,6 +60,7 @@ export interface Entry {
   works?: Ref[]
   roles?: [work: Ref, role: Role][]
   within?: Ref[]
+  parts?: Ref[]
   related?: Ref[]
   near?: Ref[]
   link?: string[]

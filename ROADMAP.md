@@ -79,6 +79,15 @@ Measured on 2026-12-04 on the 11-03 stage:
 - `qualifiers()` takes the first `(` to the first `)`. So 1,130 of 4.27 million names keep a stray `)` in the base they are also listed under. 1,087 of them are Danbooru's, 519 of its 168,213 tags, mostly artists' own characters: `douki-chan_(yomu_(sgt_epper))` is listed as `douki-chan)` with the cut qualifier `yomu_(sgt_epper`. Keys drop the bracket, so search finds them as before. What is wrong is the name a card shows and the qualifier. In the samples that qualifier names an artist, which matches no work title whether cut or whole.
 - Effort: small each, plus a rebuild and an eval and probe comparison.
 
+### 11. Korean titles of works Wikidata does not join
+
+On 2026-12-11, 777 Korean Wikipedia articles were found whose Wikidata item had no catalog id while Bangumi had a work of that name, so the live site did not find them by their Korean title. After Wikidata was also asked for Korean-linked games, series and franchises, 570 of them are found. What is left:
+
+- 101 games whose item has a Japanese title while Bangumi holds the work under its English one (`StarCraft II: Wings of Liberty`, Medal of Honor), and 22 whose item has no Japanese title. Joining by a Latin title of two words or more, with the medium and year, would reach most of them. Latin titles are where wrong joins come from, so that needs the same check by hand.
+- 16 game series whose parts land in no family of their name, or in families with different heads.
+- About 60 Western cartoons, novels, webtoons and films (Happy Tree Friends, 곰돌이 푸, 닌자 거북이) whose items carry no catalog id and are not series.
+- Effort: small to medium.
+
 ## Order
 
 As a consumer needs them.

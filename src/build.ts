@@ -303,6 +303,10 @@ function attachEntries(
       continue
     }
     const kinds: Kind[] = entry.kind ? [entry.kind] : ['work', 'character']
+    const near = (root: string) => {
+      const year = graph.years.get(root)
+      return entry.year === undefined || (year !== undefined && Math.abs(year - entry.year) <= LINK_YEARS)
+    }
     let target: Entity | undefined
     for (const kind of kinds) {
       for (const ref of entry.refs ?? []) {
@@ -313,13 +317,11 @@ function attachEntries(
       }
       if (target) break
     }
+    const own = entry.kind && node(entry.kind, entry.id)
+    if (!target && own && union.has(own) && near(union.find(own))) target = entities.get(union.find(own))
     const targets: Entity[] = target ? [target] : []
     if (!target && entry.link?.length && kinds.includes('work')) {
       const roots = new Set<string>()
-      const near = (root: string) => {
-        const year = graph.years.get(root)
-        return entry.year === undefined || (year !== undefined && Math.abs(year - entry.year) <= LINK_YEARS)
-      }
       for (const text of entry.link) {
         for (const root of workNames.get(titleName(text)) ?? []) roots.add(root)
         if (!japanese(text)) for (const root of latinWorks.get(titleKey(text)) ?? []) if (near(root)) roots.add(root)

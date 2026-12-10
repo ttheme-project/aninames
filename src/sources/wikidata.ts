@@ -30,12 +30,18 @@ PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX schema: <http://schema.org/>
 `
+
+const KOWIKI = '?kowiki schema:about ?item ; schema:isPartOf <https://ko.wikipedia.org/>'
+
+const SERIES = ['Q7058673', 'Q196600']
 
 interface Id {
   property: string
   only?: string
   gate?: string
+  kowiki?: true
   finds?: false
   to(value: string): Ref | undefined
 }
@@ -70,8 +76,8 @@ const IDS: Record<Kind, Id[]> = {
     { property: 'P4983', finds: false, to: numeric('tmdb', 'tv/') },
     { property: 'P4947', finds: false, to: numeric('tmdb', 'movie/') },
     { property: 'P13236', finds: false, to: danbooru },
-    { property: 'P5794', finds: false, to: igdb },
-    { property: 'P1733', finds: false, to: numeric('steam') },
+    { property: 'P5794', kowiki: true, to: igdb },
+    { property: 'P1733', kowiki: true, to: numeric('steam') },
   ],
   character: [
     { property: 'P4085', to: numeric('mal') },
@@ -203,7 +209,7 @@ export function natureOf(types: readonly string[]): Nature | undefined {
 
 type Group = Kind | 'linked' | 'natures'
 
-type Facet = 'ids' | 'label' | 'alias' | 'sitelinks' | 'date' | 'origin' | 'kana' | 'native' | 'works'
+type Facet = 'ids' | 'parts' | 'label' | 'alias' | 'sitelinks' | 'date' | 'origin' | 'kana' | 'native' | 'works'
 
 interface Query {
   file: string
@@ -212,14 +218,16 @@ interface Query {
   pattern: string
 }
 
-function idPattern(ids: Id[]): string {
+function idPattern(ids: Id[], subject = '?item'): string {
   return ids
     .map((id) => {
       const only = id.only ? ` FILTER(STRSTARTS(?v, '${id.only}'))` : ''
-      return `{ ?item wdt:${id.property} ?v BIND('${id.property}' AS ?p)${only} }`
+      return `{ ${subject} wdt:${id.property} ?v BIND('${id.property}' AS ?p)${only} }`
     })
     .join(' UNION ')
 }
+
+const PART_IDS = IDS.work.filter((id) => id.property !== 'P13236')
 
 function names(predicate: string): string {
   const langs = LABEL_LANGS.map((lang) => `?l = '${lang}'`).join(' || ')
@@ -245,6 +253,12 @@ const NATURES_FILE = 'tag-natures'
 
 const QUERIES: Query[] = [
   { file: 'work-ids', group: 'work', facet: 'ids', pattern: idPattern(IDS.work) },
+  {
+    file: 'work-parts',
+    group: 'work',
+    facet: 'parts',
+    pattern: `?part wdt:P179 ?item . ${idPattern(PART_IDS, '?part')}`,
+  },
   { file: 'work-labels', group: 'work', facet: 'label', pattern: names('rdfs:label') },
   { file: 'work-aliases', group: 'work', facet: 'alias', pattern: names('skos:altLabel') },
   { file: 'work-sitelinks', group: 'work', facet: 'sitelinks', pattern: SITELINKS },
@@ -272,13 +286,18 @@ function kindOf(group: Group): Kind {
   return group === 'character' ? 'character' : 'work'
 }
 
-function itemSet(ids: Id[], endpoint: Endpoint): string {
-  const branches = ids.flatMap((id, at) => {
+function itemSet(group: Kind, endpoint: Endpoint): string {
+  const branches = IDS[group].flatMap((id, at) => {
     if (id.finds === false) return []
     const only = id.only ? ` FILTER(STRSTARTS(?id${at}, '${id.only}'))` : ''
     const gate = id.gate ? ` . ?item ${id.gate}${endpoint.forward}` : ''
-    return [`{ ?item wdt:${id.property} ?id${at}${only}${gate} }`]
+    const kowiki = id.kowiki ? ` . ${KOWIKI}` : ''
+    return [`{ ?item wdt:${id.property} ?id${at}${only}${gate}${kowiki} }`]
   })
+  if (group === 'work') {
+    const series = SERIES.map((q) => `wd:${q}`).join(' ')
+    branches.push(`{ VALUES ?series { ${series} } ?item wdt:P31 ?series . ${KOWIKI} }`)
+  }
   return `{ SELECT DISTINCT ?item WHERE { ${branches.join(' UNION ')} } }`
 }
 
@@ -291,11 +310,11 @@ function naturesQuery(endpoint: Endpoint): string {
 
 function sparql(query: Query, endpoint: Endpoint, linked: string[]): string {
   if (query.group === 'natures') return naturesQuery(endpoint)
-  const vars = query.facet === 'ids' ? '?item ?p ?v' : '?item ?v'
+  const vars = query.facet === 'ids' || query.facet === 'parts' ? '?item ?p ?v' : '?item ?v'
   const set =
     query.group === 'linked'
       ? `VALUES ?item { ${linked.map((q) => `wd:${q}`).join(' ')} }`
-      : itemSet(IDS[query.group], endpoint)
+      : itemSet(query.group, endpoint)
   return `${PREFIXES}SELECT ${vars} WHERE { ${endpoint.hint} ${set} ${query.pattern} }`
 }
 
@@ -460,6 +479,8 @@ interface Item {
   aliases: Name[]
   readings: Name[]
   works: Ref[]
+  parts: Ref[]
+  catalogued: boolean
   origin: string[]
   rank?: number
   year?: number
@@ -492,14 +513,24 @@ function gather(items: Map<string, Item>, query: Query, rows: Record<string, Ter
         aliases: [],
         readings: [],
         works: [],
+        parts: [],
+        catalogued: false,
         origin: [],
       }
       items.set(q, item)
     }
     switch (query.facet) {
       case 'ids': {
+        const id = ids.find((each) => each.property === row.p?.value)
+        const found = id?.to(value.value)
+        if (!found) break
+        item.refs.push(found)
+        if (id?.finds !== false && !id?.kowiki) item.catalogued = true
+        break
+      }
+      case 'parts': {
         const found = ids.find((id) => id.property === row.p?.value)?.to(value.value)
-        if (found) item.refs.push(found)
+        if (found) item.parts.push(found)
         break
       }
       case 'label': {
@@ -554,14 +585,15 @@ function namesOf(item: Item): Name[] {
   const out: Name[] = []
   const seen = new Set<string>()
   const texts = new Set<string>()
-  for (const name of [...item.labels, ...item.native, ...item.aliases].filter((each) => each.lang)) {
+  const own = item.parts.length > 0 && !item.catalogued ? [] : item.aliases
+  for (const name of [...item.labels, ...item.native, ...own].filter((each) => each.lang)) {
     const key = `${name.lang}\u0000${name.text}`
     if (seen.has(key)) continue
     seen.add(key)
     texts.add(name.text)
     out.push(name)
   }
-  for (const name of [...item.labels, ...item.aliases].filter((each) => !each.lang)) {
+  for (const name of [...item.labels, ...own].filter((each) => !each.lang)) {
     if (texts.has(name.text)) continue
     texts.add(name.text)
     out.push(name)
@@ -578,6 +610,8 @@ function entryOf(q: string, kind: Kind, item: Item): Entry {
   if (refs.length > 0) entry.refs = refs
   const works = unique(item.works)
   if (works.length > 0) entry.works = works
+  const parts = unique(item.parts)
+  if (parts.length > 0) entry.parts = parts
   if (item.rank !== undefined) entry.rank = item.rank
   if (item.year !== undefined) entry.year = item.year
   const origin = unique(item.origin)

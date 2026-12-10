@@ -33,6 +33,8 @@ const LATIN_TITLE = 4
 
 const PART_WORKS = 40
 
+const STORE = 'steam:'
+
 export function mediaOf(staged: Staged): Medium[] {
   const { entry, source } = staged
   const out: Medium[] = []
@@ -485,6 +487,49 @@ function attachCharacters(union: Union, staged: Staged[], graph: WorkGraph, copy
   return attached
 }
 
+function attachSeries(union: Union, staged: Staged[], graph: WorkGraph): number {
+  const holders = new Map<string, string[]>()
+  for (const [tag, family] of graph.families) {
+    for (const root of [...family.works, ...family.reached]) {
+      const known = holders.get(root)
+      if (known) known.push(tag)
+      else holders.set(root, [tag])
+    }
+  }
+  const reach = (tag: string) => {
+    const family = graph.families.get(tag)
+    return family ? family.works.length + family.reached.size : Number.POSITIVE_INFINITY
+  }
+  const keyOf = (text: string) => flat(qualifiers(text).base)
+  const named = new Map<string, Set<string>>()
+  for (const { entry } of staged) {
+    if (entry.family)
+      named.set(entry.id, new Set([...entry.names.map((name) => name.text), ...(entry.link ?? [])].map(keyOf)))
+  }
+  let attached = 0
+  for (const { entry } of staged) {
+    if (entry.attach || entry.kind !== 'work' || !entry.parts?.length) continue
+    const keys = new Set(entry.names.map((name) => keyOf(name.text)))
+    const self = node('work', entry.id)
+    if (!union.has(self) || union.anchored(self)) continue
+    const roots = new Set<string>()
+    for (const part of entry.parts) {
+      const at = node('work', part)
+      if (union.has(at) && union.anchored(at)) roots.add(union.find(at))
+    }
+    if (roots.size === 0) continue
+    const [first, ...rest] = [...roots].map((root) => holders.get(root) ?? [])
+    const common = (first ?? []).filter(
+      (tag) => rest.every((tags) => tags.includes(tag)) && [...(named.get(tag) ?? [])].some((key) => keys.has(key)),
+    )
+    const least = Math.min(...common.map(reach))
+    const heads = new Set(common.filter((tag) => reach(tag) === least).map((tag) => graph.families.get(tag)?.head))
+    const [head] = heads
+    if (heads.size === 1 && head && union.union(head, self)) attached++
+  }
+  return attached
+}
+
 export function nestedIn(long: string, short: string): boolean {
   if (long === short) return false
   const [space = '', body = ''] = long.split('|')
@@ -571,6 +616,24 @@ function headsOf(
   }
 }
 
+function joinStores(union: Union, staged: Staged[], stores: [string, string, number | undefined][]): number {
+  const years = new Map<string, Set<number>>()
+  for (const { source, entry } of staged) {
+    if (source === BANGUMI || entry.attach || entry.kind !== 'work' || !entry.year) continue
+    const root = union.find(node('work', entry.id))
+    years.set(root, (years.get(root) ?? new Set()).add(entry.year))
+  }
+  let joined = 0
+  for (const [self, key, year] of stores) {
+    if (union.has(key)) {
+      if (union.anchored(key)) continue
+      if (!close(years.get(union.find(key)), year ? new Set([year]) : undefined)) continue
+    }
+    if (union.union(self, key)) joined++
+  }
+  return joined
+}
+
 export function link(
   staged: Staged[],
   hide = false,
@@ -582,6 +645,7 @@ export function link(
   }
   const union = new Union((key) => spine.has(key))
   for (const key of spine) union.add(key)
+  const stores: [self: string, key: string, year: number | undefined][] = []
   for (const s of staged) {
     const { entry } = s
     if (entry.attach || !entry.kind) continue
@@ -590,10 +654,12 @@ export function link(
     const own = `${entry.id.slice(0, entry.id.indexOf(':'))}:`
     for (const ref of entry.refs ?? []) {
       if (hide && entry.kind === 'character' && !ref.startsWith(own)) continue
-      union.union(self, node(entry.kind, ref))
+      if (s.source === BANGUMI && ref.startsWith(STORE)) stores.push([self, node(entry.kind, ref), entry.year])
+      else union.union(self, node(entry.kind, ref))
     }
   }
   console.log(`build: refused ${union.refused} id links that would join two Bangumi entries`)
+  console.log(`build: took ${joinStores(union, staged, stores)} store pages Bangumi links to of the year it gives`)
   const works = attachWorks(union, staged)
   console.log(`build: attached ${works} works by a Japanese title only one Bangumi work of that medium and year has`)
   const graph = workGraph(union, staged, workTitles(union, staged), workNames(union, staged))
@@ -601,5 +667,9 @@ export function link(
   console.log(`build: attached ${characters} characters by a name only one Bangumi character in reach has`)
   const started = attachByTitleStart(union, staged, graph)
   console.log(`build: ${started} copyright tags took the works whose titles start with their names`)
+  const series = attachSeries(union, staged, graph)
+  console.log(
+    `build: attached ${series} series to the head of the narrowest family of their name that holds all their parts`,
+  )
   return { union, graph }
 }
