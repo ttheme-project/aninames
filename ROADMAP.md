@@ -38,7 +38,7 @@ Popularity is Bangumi's alone since the spine, so namesakes reorder: `sakura` pu
 
 ### 7. Floors in the audit follow the data
 
-`mise run eval` reports, without counting them, which of ttheme's tags resolve (`tests/ttheme.tsv`, 139 of 139) and the homes of ttheme's commons (`tests/homes.tsv`, 140 right and none wrong). `mise run audit` holds the floors a release must clear: 95% of the tags, 130 right homes and at most 5 wrong, the leads of 17 casts (`tests/leads.tsv`) and 88% of the probe sample found first (90.0% on 2026-11-11, with the forms of a name and a work's title, which are nearly always found, in the sample). They are set just under today's figures, so a source's own drift may trip them; raise or lower them when one does, with what changed in the commit. `tests/probe.json` was redrawn for the Bangumi ids, so probe figures before 2026-11-01 are on another sample.
+`mise run eval` reports, without counting them, which of ttheme's tags resolve (`tests/ttheme.tsv`, 139 of 139) and the homes of ttheme's commons (`tests/homes.tsv`, 168 right and none wrong). `mise run audit` holds the floors a release must clear: 95% of the tags, 130 right homes and at most 5 wrong, the leads of 17 casts (`tests/leads.tsv`) and 88% of the probe sample found first (90.1% on 2026-12-11, with the forms of a name and a work's title, which are nearly always found, in the sample). They are set just under today's figures, so a source's own drift may trip them; raise or lower them when one does, with what changed in the commit. `tests/probe.json` was redrawn for the Bangumi ids, so probe figures before 2026-11-01 are on another sample.
 
 - Effort: small each time.
 
