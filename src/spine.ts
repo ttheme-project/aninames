@@ -4,7 +4,7 @@ import { attachByTitleStart, closure, type WorkGraph, workGraph, workNames } fro
 import { tiesOf } from './graph.ts'
 import { foldHan } from './han.ts'
 import type { Entry } from './model.ts'
-import { flat, hasKanji, japanese, latinKey, qualifiers, titleKey } from './text.ts'
+import { flat, foldLatin, hasKanji, japanese, latinKey, qualifiers, titleKey } from './text.ts'
 import { node, Union } from './union.ts'
 
 export const BANGUMI = 'bangumi'
@@ -89,12 +89,9 @@ export function characterKey(text: string): CharacterKey | undefined {
     const named = (hasKanji(base) && length >= 3) || /[\s・·=＝]/u.test(base)
     return { key: `ja|${key}`, level: named ? 4 : length >= 5 ? 3 : length >= 3 ? 1 : 0 }
   }
-  const mixed = base
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s.-]/g, '')
-  if (/^[a-z0-9]{3,}$/.test(mixed) && /\d/.test(mixed) && /[a-z]/.test(mixed))
-    return { key: `latin|${mixed}`, level: 0 }
+  const code = latinKey(base)
+  if (/^[a-z0-9 ]+$/.test(code) && /\d/.test(code) && /[a-z]/.test(code) && code.replace(/ /g, '').length >= 3)
+    return { key: `latin|${code}`, level: 0 }
   if (!/^[\p{Script=Latin}\s.'’-]+$/u.test(base.normalize('NFKD').replace(/\p{M}/gu, ''))) return undefined
   const tokens = latinKey(base)
     .split(' ')
@@ -116,11 +113,12 @@ function titleOf(text: string, medium: Medium): string | undefined {
 function latinTitleOf(text: string, medium: Medium): string | undefined {
   const base = qualifiers(text).base
   if (japanese(base)) return undefined
-  const key = base
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '')
-  return /^[a-z0-9]{4,}$/.test(key) ? `${medium}|latin|${key}` : undefined
+  const key = foldLatin(base.normalize('NFKC')).replace(/[^\p{L}\p{N}]/gu, '')
+  return /^[a-z0-9]{4,}$/.test(key) && /[a-z]/.test(key) ? `${medium}|latin|${key}` : undefined
+}
+
+function coded(key: string): boolean {
+  return key.startsWith('latin|') && /\d/.test(key)
 }
 
 function close(a: ReadonlySet<number> | undefined, b: ReadonlySet<number> | undefined): boolean {
@@ -139,6 +137,7 @@ const byKey = <T>([a]: [string, T], [b]: [string, T]) => (a < b ? -1 : a > b ? 1
 function attachWorks(union: Union, staged: Staged[]): number {
   const years = new Map<string, Set<number>>()
   const spine = new Map<string, Set<string>>()
+  const official = new Map<string, Set<string>>()
   const bySource = new Map<string, Map<string, Set<string>>>()
   const keysOf = new Map<string, Map<string, string>>()
   for (const s of staged) {
@@ -155,12 +154,13 @@ function attachWorks(union: Union, staged: Staged[]): number {
     const medium = MATCHED_AS[found] ?? found
     for (const name of entry.names) {
       if (name.kind === 'reading' || name.kind === 'short') continue
-      const latin =
-        medium === 'game' && (s.source === BANGUMI || s.source === 'vndb') ? latinTitleOf(name.text, medium) : undefined
+      const titled = s.source === BANGUMI || (s.source === 'vndb' && name.kind !== 'synonym')
+      const latin = medium === 'game' && titled ? latinTitleOf(name.text, medium) : undefined
       for (const key of [titleOf(name.text, medium), latin]) {
         if (!key) continue
         if (s.source === BANGUMI) {
           remember(spine, key, root)
+          if (key === latin && name.kind !== 'synonym') remember(official, key, root)
           continue
         }
         const holders = bySource.get(s.source) ?? new Map<string, Set<string>>()
@@ -176,19 +176,24 @@ function attachWorks(union: Union, staged: Staged[]): number {
   }
   let attached = 0
   for (const [root, keys] of [...keysOf].sort(byKey)) {
+    let met = false
     const targetsOf = (latin: boolean) => {
       const targets = new Set<string>()
+      const near = (other: string) =>
+        (!latin || Boolean(years.get(root)?.size)) && close(years.get(root), years.get(other))
       for (const [key, source] of keys) {
         if (key.includes('|latin|') !== latin) continue
-        const near = (other: string) => close(years.get(root), years.get(other))
         const rivals = [...(bySource.get(source)?.get(key) ?? [])].filter((other) => other !== root && near(other))
         const found = [...(spine.get(key) ?? [])].filter(near)
-        if (rivals.length === 0 && found.length === 1) targets.add(found[0] as string)
+        if (found.length > 0) met = true
+        const only = found.length === 1 ? found[0] : undefined
+        if (!only || rivals.length > 0) continue
+        if (!latin || years.get(only)?.size || official.get(key)?.has(only)) targets.add(only)
       }
       return targets
     }
     const japaneseTargets = targetsOf(false)
-    const targets = japaneseTargets.size > 0 ? japaneseTargets : targetsOf(true)
+    const targets = japaneseTargets.size > 0 || met ? japaneseTargets : targetsOf(true)
     if (targets.size === 1 && union.union([...targets][0] as string, root)) attached++
   }
   return attached
@@ -458,7 +463,9 @@ function attachCharacters(union: Union, staged: Staged[], graph: WorkGraph, copy
     if (target === null && tags.length > 0) target = pick(found, true, inAny(tags.map(reachOf)))
     if (target === null && found.scope.size === 0 && (!found.known || found.drawn)) {
       const placed = !found.plain && tags.some((tag) => reachOf(tag).size > 0)
-      const keys = new Map([...found.keys].filter(([, level]) => !placed || level >= KIN_LEVEL))
+      const keys = new Map(
+        [...found.keys].filter(([key, level]) => (found.plain || !coded(key)) && (!placed || level >= KIN_LEVEL)),
+      )
       target = pick({ ...found, keys }, false, () => true)
     }
     place(root, found, target)
