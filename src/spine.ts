@@ -89,6 +89,12 @@ export function characterKey(text: string): CharacterKey | undefined {
     const named = (hasKanji(base) && length >= 3) || /[\s・·=＝]/u.test(base)
     return { key: `ja|${key}`, level: named ? 4 : length >= 5 ? 3 : length >= 3 ? 1 : 0 }
   }
+  const mixed = base
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s.-]/g, '')
+  if (/^[a-z0-9]{3,}$/.test(mixed) && /\d/.test(mixed) && /[a-z]/.test(mixed))
+    return { key: `latin|${mixed}`, level: 0 }
   if (!/^[\p{Script=Latin}\s.'’-]+$/u.test(base.normalize('NFKD').replace(/\p{M}/gu, ''))) return undefined
   const tokens = latinKey(base)
     .split(' ')
@@ -105,6 +111,16 @@ function titleOf(text: string, medium: Medium): string | undefined {
   if (!japanese(base)) return undefined
   const key = foldHan(flat(base))
   return [...key].length >= 2 ? `${medium}|${key}` : undefined
+}
+
+function latinTitleOf(text: string, medium: Medium): string | undefined {
+  const base = qualifiers(text).base
+  if (japanese(base)) return undefined
+  const key = base
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
+  return /^[a-z0-9]{4,}$/.test(key) ? `${medium}|latin|${key}` : undefined
 }
 
 function close(a: ReadonlySet<number> | undefined, b: ReadonlySet<number> | undefined): boolean {
@@ -139,31 +155,40 @@ function attachWorks(union: Union, staged: Staged[]): number {
     const medium = MATCHED_AS[found] ?? found
     for (const name of entry.names) {
       if (name.kind === 'reading' || name.kind === 'short') continue
-      const key = titleOf(name.text, medium)
-      if (!key) continue
-      if (s.source === BANGUMI) {
-        remember(spine, key, root)
-        continue
-      }
-      const holders = bySource.get(s.source) ?? new Map<string, Set<string>>()
-      remember(holders, key, root)
-      bySource.set(s.source, holders)
-      if (!union.anchored(root)) {
-        const keys = keysOf.get(root) ?? new Map<string, string>()
-        keys.set(key, s.source)
-        keysOf.set(root, keys)
+      const latin =
+        medium === 'game' && (s.source === BANGUMI || s.source === 'vndb') ? latinTitleOf(name.text, medium) : undefined
+      for (const key of [titleOf(name.text, medium), latin]) {
+        if (!key) continue
+        if (s.source === BANGUMI) {
+          remember(spine, key, root)
+          continue
+        }
+        const holders = bySource.get(s.source) ?? new Map<string, Set<string>>()
+        remember(holders, key, root)
+        bySource.set(s.source, holders)
+        if (!union.anchored(root)) {
+          const keys = keysOf.get(root) ?? new Map<string, string>()
+          keys.set(key, s.source)
+          keysOf.set(root, keys)
+        }
       }
     }
   }
   let attached = 0
   for (const [root, keys] of [...keysOf].sort(byKey)) {
-    const targets = new Set<string>()
-    for (const [key, source] of keys) {
-      const near = (other: string) => close(years.get(root), years.get(other))
-      const rivals = [...(bySource.get(source)?.get(key) ?? [])].filter((other) => other !== root && near(other))
-      const found = [...(spine.get(key) ?? [])].filter(near)
-      if (rivals.length === 0 && found.length === 1) targets.add(found[0] as string)
+    const targetsOf = (latin: boolean) => {
+      const targets = new Set<string>()
+      for (const [key, source] of keys) {
+        if (key.includes('|latin|') !== latin) continue
+        const near = (other: string) => close(years.get(root), years.get(other))
+        const rivals = [...(bySource.get(source)?.get(key) ?? [])].filter((other) => other !== root && near(other))
+        const found = [...(spine.get(key) ?? [])].filter(near)
+        if (rivals.length === 0 && found.length === 1) targets.add(found[0] as string)
+      }
+      return targets
     }
+    const japaneseTargets = targetsOf(false)
+    const targets = japaneseTargets.size > 0 ? japaneseTargets : targetsOf(true)
     if (targets.size === 1 && union.union([...targets][0] as string, root)) attached++
   }
   return attached
@@ -661,7 +686,9 @@ export function link(
   console.log(`build: refused ${union.refused} id links that would join two Bangumi entries`)
   console.log(`build: took ${joinStores(union, staged, stores)} store pages Bangumi links to of the year it gives`)
   const works = attachWorks(union, staged)
-  console.log(`build: attached ${works} works by a Japanese title only one Bangumi work of that medium and year has`)
+  console.log(
+    `build: attached ${works} works by a Japanese title, or failing that a game's Latin title, only one Bangumi work of that medium and year has`,
+  )
   const graph = workGraph(union, staged, workTitles(union, staged), workNames(union, staged))
   const characters = attachCharacters(union, staged, graph, copyrights)
   console.log(`build: attached ${characters} characters by a name only one Bangumi character in reach has`)
