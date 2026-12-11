@@ -3,7 +3,7 @@ import { apart, type Copyrights, type Drawn, majorsOf, NO_COPYRIGHTS, ownersOf }
 import { attachByTitleStart, closure, type WorkGraph, workGraph, workNames } from './families.ts'
 import { tiesOf } from './graph.ts'
 import { foldHan } from './han.ts'
-import type { Entry } from './model.ts'
+import type { Entry, Kind } from './model.ts'
 import { flat, foldLatin, hasKanji, japanese, latinKey, qualifiers, titleKey } from './text.ts'
 import { node, Union } from './union.ts'
 
@@ -34,6 +34,60 @@ const LATIN_TITLE = 4
 const PART_WORKS = 40
 
 const STORE = 'steam:'
+
+export const REASONS = {
+  work: ['no-title', 'title-absent', 'year-off', 'ambiguous', 'sibling', 'split', 'unvouched', 'refused'],
+  character: ['no-key', 'work-absent', 'name-absent', 'out-of-scope', 'filtered', 'ambiguous', 'apart', 'refused'],
+} as const
+
+export type Reason = (typeof REASONS)[Kind][number]
+
+export class Trace {
+  readonly reasons = new Map<string, Reason>()
+  readonly details = new Map<string, string[]>()
+  readonly roots = new Map<string, string>()
+  readonly watch: readonly string[]
+  private readonly watched = new Set<string>()
+
+  constructor(watch: readonly string[] = []) {
+    this.watch = watch
+  }
+
+  follow(union: Union): void {
+    for (const key of this.watch) {
+      if (!union.has(key)) continue
+      const root = union.find(key)
+      this.roots.set(key, root)
+      this.watched.add(root)
+    }
+  }
+
+  watching(root: string): boolean {
+    return this.watched.has(root)
+  }
+
+  tell(root: string, line: string): void {
+    const lines = this.details.get(root) ?? []
+    lines.push(line)
+    this.details.set(root, lines)
+  }
+}
+
+interface Titled {
+  key: string
+  found: number
+  rivals: number
+  any: number
+  vouched: boolean
+}
+
+function workMiss(seen: readonly Titled[]): Reason {
+  if (seen.some((each) => each.found === 1 && each.rivals > 0)) return 'sibling'
+  if (seen.some((each) => each.found > 1)) return 'ambiguous'
+  if (seen.some((each) => each.found === 1)) return 'unvouched'
+  if (seen.some((each) => each.any > 0)) return 'year-off'
+  return 'title-absent'
+}
 
 export function mediaOf(staged: Staged): Medium[] {
   const { entry, source } = staged
@@ -134,16 +188,18 @@ function remember(map: Map<string, Set<string>>, key: string, value: string): vo
 
 const byKey = <T>([a]: [string, T], [b]: [string, T]) => (a < b ? -1 : a > b ? 1 : 0)
 
-function attachWorks(union: Union, staged: Staged[]): number {
+function attachWorks(union: Union, staged: Staged[], trace?: Trace): number {
   const years = new Map<string, Set<number>>()
   const spine = new Map<string, Set<string>>()
   const official = new Map<string, Set<string>>()
   const bySource = new Map<string, Map<string, Set<string>>>()
   const keysOf = new Map<string, Map<string, string>>()
+  const own = new Set<string>()
   for (const s of staged) {
     const { entry } = s
     if (entry.attach || entry.kind !== 'work') continue
     const root = union.find(node('work', entry.id))
+    if (s.source !== BANGUMI && !union.anchored(root)) own.add(root)
     if (entry.year) {
       const set = years.get(root) ?? new Set<number>()
       set.add(entry.year)
@@ -177,6 +233,7 @@ function attachWorks(union: Union, staged: Staged[]): number {
   let attached = 0
   for (const [root, keys] of [...keysOf].sort(byKey)) {
     let met = false
+    const seen: Titled[] = []
     const targetsOf = (latin: boolean) => {
       const targets = new Set<string>()
       const near = (other: string) =>
@@ -187,15 +244,28 @@ function attachWorks(union: Union, staged: Staged[]): number {
         const found = [...(spine.get(key) ?? [])].filter(near)
         if (found.length > 0) met = true
         const only = found.length === 1 ? found[0] : undefined
-        if (!only || rivals.length > 0) continue
-        if (!latin || years.get(only)?.size || official.get(key)?.has(only)) targets.add(only)
+        const vouched = Boolean(only && (!latin || years.get(only)?.size || official.get(key)?.has(only)))
+        seen.push({ key, found: found.length, rivals: rivals.length, any: spine.get(key)?.size ?? 0, vouched })
+        if (only && vouched && rivals.length === 0) targets.add(only)
       }
       return targets
     }
     const japaneseTargets = targetsOf(false)
     const targets = japaneseTargets.size > 0 || met ? japaneseTargets : targetsOf(true)
-    if (targets.size === 1 && union.union([...targets][0] as string, root)) attached++
+    const [target] = targets
+    if (targets.size === 1 && target && union.union(target, root)) attached++
+    else trace?.reasons.set(root, targets.size > 1 ? 'split' : targets.size === 1 ? 'refused' : workMiss(seen))
+    if (trace?.watching(root)) {
+      for (const each of seen) {
+        const unvouched = each.found === 1 && !each.vouched ? ', and no year or official title vouches for it' : ''
+        trace.tell(
+          root,
+          `title ${each.key} (${each.key.includes('|latin|') ? 'Latin' : 'Japanese'}): ${each.found} of the ${each.any} Bangumi works with it are of that year; ${each.rivals} other entries of its source have it${unvouched}`,
+        )
+      }
+    }
   }
+  if (trace) for (const root of own) if (!keysOf.has(root)) trace.reasons.set(root, 'no-title')
   return attached
 }
 
@@ -212,7 +282,13 @@ interface Pending {
 
 const DANBOORU = 'danbooru:'
 
-function attachCharacters(union: Union, staged: Staged[], graph: WorkGraph, copyrights: Copyrights): number {
+function attachCharacters(
+  union: Union,
+  staged: Staged[],
+  graph: WorkGraph,
+  copyrights: Copyrights,
+  trace?: Trace,
+): number {
   const { titles, families } = graph
   const workOf = (ref: string) => {
     const key = node('work', ref)
@@ -397,16 +473,20 @@ function attachCharacters(union: Union, staged: Staged[], graph: WorkGraph, copy
       targets.some((other) => other !== at && top.get(other)?.some((long) => nestedIn(long, key)))
     return ranked(targets.filter((at) => top.get(at)?.some((key) => !narrower(key, at))))[0]
   }
-  const place = (root: string, found: Pending, target: string | null | undefined) => {
-    if (!target) return
+  const place = (root: string, found: Pending, target: string | null | undefined, miss?: () => Reason) => {
+    if (!target) {
+      if (trace && miss) trace.reasons.set(root, miss())
+      return
+    }
     if (found.copyrights.some((a) => (held.get(target) ?? []).some((b) => apart(a, b)))) {
       separate++
+      trace?.reasons.set(root, 'apart')
       return
     }
     if (union.union(target, root)) {
       attached++
       hold(target, found.copyrights)
-    }
+    } else trace?.reasons.set(root, 'refused')
   }
   const direct = new Map<string, Set<string>>()
   const reached = new Map<string, Set<string>>()
@@ -450,25 +530,64 @@ function attachCharacters(union: Union, staged: Staged[], graph: WorkGraph, copy
     }
     return null
   }
+  type Step = [step: string, target: string | null | undefined]
+  const characterMiss = (found: Pending, steps: readonly Step[], tags: readonly string[]): Reason => {
+    if (found.keys.size === 0) return 'no-key'
+    if (steps.some(([, target]) => target === undefined)) return 'ambiguous'
+    if (![...found.keys.keys()].some((key) => holders.has(key))) {
+      return found.scope.size > 0 || tags.some((tag) => reachOf(tag).size > 0) ? 'name-absent' : 'work-absent'
+    }
+    return steps.some(([step]) => step === 'bangumi-wide') ? 'filtered' : 'out-of-scope'
+  }
+  const describe = (root: string, found: Pending, steps: readonly Step[], tags: readonly string[]) => {
+    if (!trace?.watching(root)) return
+    for (const [key, level] of found.keys) {
+      const named = [...(holders.get(key) ?? [])]
+      const some = named.length > 0 ? `: ${named.slice(0, 5).join(' ')}${named.length > 5 ? ' …' : ''}` : ''
+      trace.tell(root, `name ${key} (level ${level}): ${named.length} Bangumi characters${some}`)
+    }
+    trace.tell(
+      root,
+      `reach: ${found.scope.size} works by its own works and qualifiers; copyrights ${tags.join(' ') || 'none'}`,
+    )
+    for (const [step, target] of steps) {
+      trace.tell(root, `${step}: ${target === null ? 'no name in reach' : (target ?? 'several candidates')}`)
+    }
+  }
   for (const [root, found] of inOrder) {
     if (union.anchored(root)) continue
-    const parent = inherited(found)
-    if (parent !== null) {
-      place(root, found, parent)
-      continue
+    const steps: Step[] = []
+    const tried = (step: string, target: string | null | undefined) => {
+      steps.push([step, target])
+      return target
     }
     const tags = majors(found)
-    let target = tags.length > 0 ? pick(found, true, inAny(tags.map(worksOf))) : null
-    if (target === null && found.scope.size > 0) target = pick(found, true, (work) => found.scope.has(work))
-    if (target === null && tags.length > 0) target = pick(found, true, inAny(tags.map(reachOf)))
+    const parent = inherited(found)
+    if (parent !== null) {
+      place(root, found, tried('base tag', parent), () => 'ambiguous')
+      describe(root, found, steps, tags)
+      continue
+    }
+    let target = tags.length > 0 ? tried('copyright', pick(found, true, inAny(tags.map(worksOf)))) : null
+    if (target === null && found.scope.size > 0) {
+      target = tried(
+        'scope',
+        pick(found, true, (work) => found.scope.has(work)),
+      )
+    }
+    if (target === null && tags.length > 0) target = tried('reach', pick(found, true, inAny(tags.map(reachOf))))
     if (target === null && found.scope.size === 0 && (!found.known || found.drawn)) {
       const placed = !found.plain && tags.some((tag) => reachOf(tag).size > 0)
       const keys = new Map(
         [...found.keys].filter(([key, level]) => (found.plain || !coded(key)) && (!placed || level >= KIN_LEVEL)),
       )
-      target = pick({ ...found, keys }, false, () => true)
+      target = tried(
+        'bangumi-wide',
+        pick({ ...found, keys }, false, () => true),
+      )
     }
-    place(root, found, target)
+    place(root, found, target, () => characterMiss(found, steps, tags))
+    describe(root, found, steps, tags)
   }
   const learned = learnedReach(held, appears)
   const people = new Map<string, Set<string>>()
@@ -670,6 +789,7 @@ export function link(
   staged: Staged[],
   hide = false,
   copyrights: Copyrights = NO_COPYRIGHTS,
+  trace?: Trace,
 ): { union: Union; graph: WorkGraph } {
   const spine = new Set<string>()
   for (const s of staged) {
@@ -692,12 +812,13 @@ export function link(
   }
   console.log(`build: refused ${union.refused} id links that would join two Bangumi entries`)
   console.log(`build: took ${joinStores(union, staged, stores)} store pages Bangumi links to of the year it gives`)
-  const works = attachWorks(union, staged)
+  trace?.follow(union)
+  const works = attachWorks(union, staged, trace)
   console.log(
     `build: attached ${works} works by a Japanese title, or failing that a game's Latin title, only one Bangumi work of that medium and year has`,
   )
   const graph = workGraph(union, staged, workTitles(union, staged), workNames(union, staged))
-  const characters = attachCharacters(union, staged, graph, copyrights)
+  const characters = attachCharacters(union, staged, graph, copyrights, trace)
   console.log(`build: attached ${characters} characters by a name only one Bangumi character in reach has`)
   const started = attachByTitleStart(union, staged, graph)
   console.log(`build: ${started} copyright tags took the works whose titles start with their names`)

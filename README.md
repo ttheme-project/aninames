@@ -107,12 +107,17 @@ mise run search 고토 히토리
 mise run eval     # golden queries and the ttheme cast
 mise run probe    # search popular to long-tail entities by forms of their names
 mise run silver   # measure character merging against hidden cross-source ids
+mise run why danbooru character      # why entries reach no Bangumi entity, by the step that stopped them
+mise run why danbooru:kasane_teto    # one entry's trace: its names or titles, what holds them, each step
+mise run attach-diff HEAD            # what reaches another Bangumi entity than at a revision, linking only
 mise run han      # rebuild src/han.txt, the Han variants a merge folds
 mise run chunk    # write the static index to dist/site
 mise run compare  # search the probe sample with SQLite and with the client over dist/site
 mise run audit    # check a built dist/ before anything is published
 mise run lib      # compile the client into lib/ for the npm package
 ```
+
+Attaching records why it stopped where it did, as one reason per entry: for a work `no-title` (no title it can be matched by), `title-absent` (no Bangumi work has any of its titles), `year-off` (none of that year), `ambiguous` (two of that year), `sibling` (another entry of its source has that title too), `split` (its titles name two works) or `unvouched` (a Latin title with no year or official title behind it); for a character `no-key` (no name it can be matched by), `work-absent` (neither its name nor its works are in Bangumi), `name-absent` (its works are, its name is not), `out-of-scope` (the name belongs to characters of other works), `filtered` (only a one-word name, which a qualified tag may not take Bangumi-wide), `ambiguous` (several characters in reach) or `apart` (its copyrights share none with the character it reached); `refused` for either when the join would merge two Bangumi entries. `why` counts them per source and kind, heaviest first by posts or votes; `attach-diff` links a revision (`git archive`) and the working tree on the same stage in about a minute and lists what was gained, lost or moved with the reason on the side that missed. Both take `--top n` and `--json`.
 
 What to improve next, with what was measured, is in [ROADMAP.md](ROADMAP.md).
 

@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises'
+import { attachDiff, why } from './attach.ts'
 import { audit, checkLive } from './audit.ts'
 import { writeAuthority } from './authority.ts'
 import { build, DIST } from './build.ts'
@@ -60,6 +61,12 @@ async function main(argv: string[]): Promise<void> {
     case 'silver':
       await silver()
       return
+    case 'why':
+      await why(rest)
+      return
+    case 'attach-diff':
+      await attachDiff(rest)
+      return
     case 'han':
       console.log(`han: ${await writeHan()} Han variants fold into another character`)
       return
@@ -87,7 +94,7 @@ async function main(argv: string[]): Promise<void> {
     }
     default:
       throw new Error(
-        `aninames: unknown verb ${verb ?? '(none)'}; use fetch, stage, build, pack, chunk, authority, audit, contract, search, eval, probe, compare, silver or han`,
+        `aninames: unknown verb ${verb ?? '(none)'}; use fetch, stage, build, pack, chunk, authority, audit, contract, search, eval, probe, compare, silver, why, attach-diff or han`,
       )
   }
 }
