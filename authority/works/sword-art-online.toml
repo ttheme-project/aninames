@@ -49,3 +49,15 @@ native = ["ユウキ", "紺野木綿季"]
 danbooru = "yuuki_(sao)"
 sites = { konachan = "konno_yuuki", yande = "konno_yuuki", zerochan = "konno_yuuki" }
 anilist = 64523
+
+[[character]]
+id = "eugeo"
+native = ["ユージオ"]
+danbooru = "eugeo"
+bangumi = 25976
+
+[[character]]
+id = "yui"
+native = ["ユイ"]
+danbooru = "yui_(sao)"
+bangumi = 17647

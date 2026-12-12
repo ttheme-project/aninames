@@ -26,6 +26,3 @@ id = "monika"
 native = ["モニカ"]
 danbooru = "monika_(doki_doki_literature_club)"
 sites = { konachan = "monika_(ddlc)", yande = "monika_(doki_doki_literature_club!)", zerochan = "monika_(doki_doki_literature_club!)" }
-
-[[character]]
-id = "glitch"

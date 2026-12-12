@@ -37,3 +37,9 @@ id = "sailor-venus"
 native = ["セーラーヴィーナス", "愛野美奈子"]
 danbooru = "sailor_venus"
 anilist = 2826
+
+[[character]]
+id = "chiba-mamoru"
+native = ["地場衛"]
+danbooru = "chiba_mamoru"
+bangumi = 6614

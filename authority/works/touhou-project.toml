@@ -35,3 +35,27 @@ danbooru = "patchouli_knowledge"
 id = "flandre-scarlet"
 native = ["フランドール・スカーレット"]
 danbooru = "flandre_scarlet"
+
+[[character]]
+id = "remilia-scarlet"
+native = ["レミリア・スカーレット"]
+danbooru = "remilia_scarlet"
+bangumi = 10478
+
+[[character]]
+id = "izayoi-sakuya"
+native = ["十六夜咲夜"]
+danbooru = "izayoi_sakuya"
+bangumi = 12688
+
+[[character]]
+id = "kochiya-sanae"
+native = ["東風谷早苗"]
+danbooru = "kochiya_sanae"
+bangumi = 889
+
+[[character]]
+id = "alice-margatroid"
+native = ["アリス・マーガトロイド"]
+danbooru = "alice_margatroid"
+bangumi = 10796

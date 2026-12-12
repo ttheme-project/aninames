@@ -30,3 +30,21 @@ id = "sengoku-nadeko"
 native = ["千石撫子"]
 danbooru = "sengoku_nadeko"
 anilist = 22050
+
+[[character]]
+id = "araragi-koyomi"
+native = ["阿良々木暦"]
+danbooru = "araragi_koyomi"
+bangumi = 707
+
+[[character]]
+id = "hachikuji-mayoi"
+native = ["八九寺真宵"]
+danbooru = "hachikuji_mayoi"
+bangumi = 708
+
+[[character]]
+id = "kanbaru-suruga"
+native = ["神原駿河"]
+danbooru = "kanbaru_suruga"
+bangumi = 709

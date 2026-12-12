@@ -36,6 +36,3 @@ danbooru = "uguisu_anko"
 sites = { konachan = [] }
 anilist = 175659
 person = "Anko Uguisu"
-
-[[character]]
-id = "yofukashi"

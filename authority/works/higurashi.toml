@@ -1,7 +1,7 @@
 name = "Higurashi"
 native = "ひぐらしのなく頃に"
 danbooru = "higurashi_no_naku_koro_ni"
-lead = "higurashi/hinamizawa"
+lead = "higurashi/ryuuguu-rena"
 
 [art]
 tmdb = "tv/25760"
@@ -32,5 +32,19 @@ danbooru = "houjou_satoko"
 anilist = 1612
 
 [[character]]
-id = "hinamizawa"
-native = ["雛見沢"]
+id = "maebara-keiichi"
+native = ["前原圭一"]
+danbooru = "maebara_keiichi"
+bangumi = 2820
+
+[[character]]
+id = "sonozaki-shion"
+native = ["園崎詩音"]
+danbooru = "sonozaki_shion"
+bangumi = 3186
+
+[[character]]
+id = "hanyuu"
+native = ["羽入"]
+danbooru = "hanyuu"
+bangumi = 3189

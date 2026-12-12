@@ -22,7 +22,7 @@ Korean names generated from kana readings (national-standard and fan spellings) 
 
 v0, built and searched locally.
 
-Golden queries (`tests/golden.ts`) and the 139 character tags of ttheme's palettes (`tests/ttheme.tsv`), `mise run eval`:
+Golden queries (`tests/golden.ts`) and the character tags of ttheme's palettes (`tests/ttheme.tsv`), `mise run eval`:
 
 | Layers | Titles | Characters | Typos (not counted) | ttheme tags resolved (not counted) |
 |---|---|---|---|---|

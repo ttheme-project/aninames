@@ -33,5 +33,7 @@ danbooru = "lambdadelta"
 anilist = 10196
 
 [[character]]
-id = "rokkenjima"
-native = ["六軒島"]
+id = "ushiromiya-maria"
+native = ["右代宮真里亞"]
+danbooru = "ushiromiya_maria"
+bangumi = 937

@@ -52,3 +52,9 @@ native = ["両面宿儺"]
 danbooru = "ryoumen_sukuna_(jujutsu_kaisen)"
 sites = { konachan = [], yande = [], zerochan = "sukuna" }
 anilist = 133701
+
+[[character]]
+id = "okkotsu-yuta"
+native = ["乙骨憂太"]
+danbooru = "okkotsu_yuta"
+bangumi = 87197

@@ -26,7 +26,3 @@ native = ["レベッカ"]
 danbooru = "rebecca_(cyberpunk)"
 sites = { zerochan = "rebecca_(cyberpunk:_edgerunners)" }
 anilist = 284163
-
-[[character]]
-id = "nightcity"
-native = ["ナイトシティ"]

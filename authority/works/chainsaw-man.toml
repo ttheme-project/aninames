@@ -1,0 +1,48 @@
+name = "Chainsaw Man"
+native = "チェンソーマン"
+danbooru = "chainsaw_man"
+
+[art]
+bangumi = 321885
+
+[[character]]
+id = "denji"
+native = ["デンジ"]
+danbooru = "denji_(chainsaw_man)"
+bangumi = 71335
+
+[[character]]
+id = "power"
+native = ["パワー"]
+danbooru = "power_(chainsaw_man)"
+bangumi = 71339
+
+[[character]]
+id = "makima"
+native = ["マキマ"]
+danbooru = "makima_(chainsaw_man)"
+bangumi = 71337
+
+[[character]]
+id = "hayakawa-aki"
+native = ["早川アキ"]
+danbooru = "hayakawa_aki"
+bangumi = 71338
+
+[[character]]
+id = "higashiyama-kobeni"
+native = ["東山コベニ"]
+danbooru = "higashiyama_kobeni"
+bangumi = 71341
+
+[[character]]
+id = "reze"
+native = ["レゼ"]
+danbooru = "reze_(chainsaw_man)"
+bangumi = 71989
+
+[[character]]
+id = "himeno"
+native = ["姫野"]
+danbooru = "himeno_(chainsaw_man)"
+bangumi = 71340

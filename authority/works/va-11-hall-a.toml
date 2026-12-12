@@ -37,7 +37,3 @@ native = ["セイ・P・アサギリ"]
 danbooru = "sei_asagiri"
 sites = { konachan = [] }
 person = "Sei Asagiri"
-
-[[character]]
-id = "valhalla"
-native = ["ヴァルハラ"]

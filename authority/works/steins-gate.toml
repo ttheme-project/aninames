@@ -24,3 +24,9 @@ id = "amane-suzuha"
 native = ["阿万音鈴羽"]
 danbooru = "amane_suzuha"
 anilist = 35255
+
+[[character]]
+id = "okabe-rintarou"
+native = ["岡部倫太郎"]
+danbooru = "okabe_rintarou"
+bangumi = 12392

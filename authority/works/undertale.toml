@@ -1,7 +1,7 @@
 name = "Undertale"
 native = "アンダーテイル"
 danbooru = "undertale"
-lead = "undertale/determination"
+lead = "undertale/frisk"
 
 [[character]]
 id = "toriel"
@@ -34,5 +34,7 @@ danbooru = "mettaton"
 sites = { yande = [], zerochan = "mettaton_ex" }
 
 [[character]]
-id = "determination"
-native = ["ケツイ"]
+id = "frisk"
+native = ["Frisk"]
+danbooru = "frisk_(undertale)"
+bangumi = 60577

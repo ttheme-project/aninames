@@ -12,9 +12,6 @@ native = ["初音ミク"]
 danbooru = "hatsune_miku"
 
 [[character]]
-id = "kumori"
-
-[[character]]
 id = "kagamine-rin"
 native = ["鏡音リン"]
 danbooru = "kagamine_rin"

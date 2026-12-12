@@ -1,7 +1,7 @@
 name = "Evangelion"
 native = "エヴァンゲリオン"
 danbooru = "neon_genesis_evangelion"
-lead = "evangelion/eva-01"
+lead = "evangelion/ayanami-rei"
 
 [art]
 tmdb = "tv/890"
@@ -33,10 +33,13 @@ danbooru = "katsuragi_misato"
 anilist = 1259
 
 [[character]]
-id = "eva-01"
-native = ["エヴァンゲリオン初号機"]
-danbooru = "eva_01"
-sites = { konachan = "eva-01" }
+id = "ikari-shinji"
+native = ["碇シンジ"]
+danbooru = "ikari_shinji"
+bangumi = 302
 
 [[character]]
-id = "magi"
+id = "makinami-mari-illustrious"
+native = ["真希波・マリ・イラストリアス"]
+danbooru = "makinami_mari_illustrious"
+bangumi = 12702

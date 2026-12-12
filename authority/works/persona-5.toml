@@ -47,5 +47,19 @@ danbooru = "sakura_futaba"
 anilist = 121635
 
 [[character]]
-id = "velvet"
-native = ["ベルベットルーム"]
+id = "morgana"
+native = ["モルガナ"]
+danbooru = "morgana_(persona_5)"
+bangumi = 35593
+
+[[character]]
+id = "okumura-haru"
+native = ["奥村春"]
+danbooru = "okumura_haru"
+bangumi = 41520
+
+[[character]]
+id = "akechi-goro"
+native = ["明智吾郎"]
+danbooru = "akechi_goro"
+bangumi = 43477
