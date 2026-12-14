@@ -1,0 +1,44 @@
+name = "Mahjong Soul"
+native = "雀魂-じゃんたま-"
+danbooru = "mahjong_soul"
+lead = "mahjong-soul/ichihime"
+
+[art]
+bangumi = 250372
+steam = "2739990"
+
+[[character]]
+id = "ichihime"
+native = ["一姫"]
+danbooru = "ichihime"
+bangumi = 70086
+
+[[character]]
+id = "kaguyahime"
+native = ["かぐや姫"]
+danbooru = "kaguyahime_(mahjong_soul)"
+bangumi = 109350
+
+[[character]]
+id = "nikaidou-miki"
+native = ["二階堂美樹"]
+danbooru = "nikaidou_miki"
+bangumi = 73499
+
+[[character]]
+id = "fujita-kana"
+native = ["藤田佳奈"]
+danbooru = "fujita_kana"
+bangumi = 73501
+
+[[character]]
+id = "mikami-chiori"
+native = ["三上千織"]
+danbooru = "mikami_chiori"
+bangumi = 73500
+
+[[character]]
+id = "kujou-riu"
+native = ["九条璃雨"]
+danbooru = "kujou_riu"
+bangumi = 73522

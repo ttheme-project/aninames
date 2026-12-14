@@ -1,0 +1,14 @@
+name = "Drunken Goddess Reflux"
+native = "PUKEY GODDESS SHOT TRICK"
+danbooru = "pukey_goddess_shot_trick"
+lead = "pukey-goddess-shot-trick/femme-soule"
+
+[art]
+bangumi = 644558
+steam = "4150720"
+
+[[character]]
+id = "femme-soule"
+native = ["ファム・スール"]
+danbooru = "femme_soule"
+bangumi = 230030
