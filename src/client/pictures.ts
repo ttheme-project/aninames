@@ -1,4 +1,4 @@
-export type ArtSource = 'hand' | 'tmdb' | 'anilist' | 'steam' | 'igdb' | 'bangumi'
+export type ArtSource = 'hand' | 'tmdb' | 'anilist' | 'steam' | 'igdb' | 'vndb' | 'bangumi'
 
 export interface KeyArt {
   src: string
@@ -13,6 +13,7 @@ export interface Picks {
   anilist?: number
   steam?: string
   igdb?: string
+  vndb?: string
   bangumi?: number
 }
 
@@ -24,6 +25,7 @@ export interface Twitch {
 export interface Keys {
   tmdb?: string
   twitch?: Twitch
+  bangumi?: string
 }
 
 export interface Reach {
@@ -47,6 +49,13 @@ interface Backdrop {
   vote_average?: unknown
   vote_count?: unknown
   width?: unknown
+}
+
+interface Shot {
+  url?: unknown
+  dims?: unknown
+  sexual?: unknown
+  violence?: unknown
 }
 
 interface Picture {
@@ -90,6 +99,16 @@ const IGDB_SIZES: readonly (readonly [string, number])[] = [
   ['1080p', 1920],
 ]
 
+const VNDB_API = 'https://api.vndb.org/kana/vn'
+
+const VNDB_FILE = /^https:\/\/t\.vndb\.org\/(?:cv|sf)\/\d+\/\d+\.jpg$/
+
+const VNDB_VN = /^v[1-9]\d*$/
+
+const SAFE_SEXUAL = 0.5
+
+const SAFE_VIOLENCE = 1.5
+
 const BANGUMI_API = 'https://api.bgm.tv/v0'
 
 const BANGUMI_COVER = /^(https:\/\/lain\.bgm\.tv)\/(pic\/cover\/l\/[\w./-]+)$/
@@ -105,6 +124,8 @@ const MANGA = /^anilist:manga\/(\d+)$/
 const STEAM = /^steam:(\d+)$/
 
 const IGDB = /^igdb:([a-z0-9-]+)$/
+
+const VNDB = /^vndb:(v\d+)$/
 
 const BANGUMI = /^bangumi:(\d+)$/
 
@@ -182,12 +203,14 @@ export function picksOf(members: readonly Refs[]): Picks {
   const anilist = anilistIn(members)
   const steam = first(members, STEAM)
   const igdb = first(members, IGDB)
+  const vndb = first(members, VNDB)
   const bangumi = first(members, BANGUMI)
   return {
     ...(tmdb ? { tmdb } : {}),
     ...(anilist ? { anilist } : {}),
     ...(steam ? { steam } : {}),
     ...(igdb ? { igdb } : {}),
+    ...(vndb ? { vndb } : {}),
     ...(bangumi ? { bangumi: Number(bangumi) } : {}),
   }
 }
@@ -206,17 +229,20 @@ export function characterPicture(id: number): string {
   return `${BANGUMI_API}/characters/${id}/image?type=medium`
 }
 
-function headersOf(how: Reach): Record<string, string> {
-  return how.agent ? { 'user-agent': how.agent } : {}
+function headersOf(how: Reach, token?: string): Record<string, string> {
+  return {
+    ...(how.agent ? { 'user-agent': how.agent } : {}),
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  }
 }
 
-async function bangumiFile(url: string, how: Reach): Promise<string | null> {
+async function bangumiFile(url: string, how: Reach, token?: string): Promise<string | null> {
   let failure: unknown = new Error('aninames: no answer')
   for (let tried = 0; tried < how.tries; tried += 1) {
     if (tried > 0) await pause(PAUSE_MS * tried)
     try {
       const response = await fetch(url, {
-        headers: headersOf(how),
+        headers: headersOf(how, token),
         redirect: 'manual',
         signal: AbortSignal.timeout(how.timeout),
       })
@@ -235,8 +261,13 @@ export function liveCharacterFile(id: number, how: Reach): Promise<Live<string |
   return settle(() => bangumiFile(characterPicture(id), how), null)
 }
 
-export function liveCover(id: number, how: Reach, size: 'large' | 'common' = 'large'): Promise<Live<string | null>> {
-  return settle(() => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=${size}`, how), null)
+export function liveCover(
+  id: number,
+  how: Reach,
+  size: 'large' | 'common' = 'large',
+  keys: Keys = {},
+): Promise<Live<string | null>> {
+  return settle(() => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=${size}`, how, keys.bangumi), null)
 }
 
 function tmdbArt(file: string): KeyArt {
@@ -403,6 +434,44 @@ async function artworkOf(slug: string, app: Twitch, how: Reach): Promise<string 
   return widest(game?.artworks) ?? widest(game?.screenshots)
 }
 
+function safe(shot: Shot): shot is Shot & { url: string } {
+  return (
+    typeof shot?.url === 'string' &&
+    VNDB_FILE.test(shot.url) &&
+    typeof shot.sexual === 'number' &&
+    shot.sexual < SAFE_SEXUAL &&
+    typeof shot.violence === 'number' &&
+    shot.violence < SAFE_VIOLENCE
+  )
+}
+
+function dims(shot: Shot): [number, number] {
+  return Array.isArray(shot.dims) ? [count(shot.dims[0]), count(shot.dims[1])] : [0, 0]
+}
+
+async function vnArtOf(id: string, how: Reach): Promise<KeyArt | null> {
+  if (!VNDB_VN.test(id)) return null
+  const fields = ['url', 'dims', 'sexual', 'violence'].flatMap((field) => [`image.${field}`, `screenshots.${field}`])
+  const answer = (await asked(
+    VNDB_API,
+    {
+      method: 'POST',
+      headers: { ...headersOf(how), 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ filters: ['id', '=', id], fields: fields.join(',') }),
+    },
+    how,
+  )) as { results?: { image?: Shot | null; screenshots?: unknown }[] }
+  const vn = answer?.results?.[0]
+  const shots = (Array.isArray(vn?.screenshots) ? (vn.screenshots as Shot[]) : []).filter(safe).filter((shot) => {
+    const [width, height] = dims(shot)
+    return width >= WIDEST && width >= WIDE * height
+  })
+  const [shot] = shots.toSorted((a, b) => dims(b)[0] - dims(a)[0])
+  if (shot) return { src: shot.url, srcset: null, from: 'vndb', cover: false }
+  const cover = vn?.image
+  return cover && safe(cover) ? { src: cover.url, srcset: null, from: 'vndb', cover: true } : null
+}
+
 type Step = () => Promise<Live<KeyArt | null>>
 
 function step<T>(run: () => Promise<T | null>, art: (found: T) => KeyArt): Step {
@@ -413,7 +482,7 @@ function step<T>(run: () => Promise<T | null>, art: (found: T) => KeyArt): Step 
 }
 
 function stepsOf(picks: Picks, keys: Keys, how: Reach): Step[] {
-  const { picture, tmdb, anilist, steam, igdb } = picks
+  const { picture, tmdb, anilist, steam, igdb, vndb } = picks
   const token = keys.tmdb
   const app = keys.twitch
   return [
@@ -438,6 +507,14 @@ function stepsOf(picks: Picks, keys: Keys, how: Reach): Step[] {
         ]
       : []),
     ...(igdb && app ? [step(() => artworkOf(igdb, app, how), igdbArt)] : []),
+    ...(vndb
+      ? [
+          step(
+            () => vnArtOf(vndb, how),
+            (art) => art,
+          ),
+        ]
+      : []),
   ]
 }
 
@@ -451,13 +528,13 @@ function coverArt(src: string): KeyArt {
   }
 }
 
-function coverStep(id: number, how: Reach): Step {
-  return step(() => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=large`, how), coverArt)
+function coverStep(id: number, keys: Keys, how: Reach): Step {
+  return step(() => bangumiFile(`${BANGUMI_API}/subjects/${id}/image?type=large`, how, keys.bangumi), coverArt)
 }
 
 export async function keyArtOf(picks: readonly Picks[], keys: Keys, how: Reach): Promise<Live<KeyArt | null>> {
   const cover = picks.map((each) => each.bangumi).find((id) => id !== undefined)
-  const steps = [...picks.flatMap((each) => stepsOf(each, keys, how)), ...(cover ? [coverStep(cover, how)] : [])]
+  const steps = [...picks.flatMap((each) => stepsOf(each, keys, how)), ...(cover ? [coverStep(cover, keys, how)] : [])]
   let settled = true
   for (const run of steps) {
     const found = await run()
