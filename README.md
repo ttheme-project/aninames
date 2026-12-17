@@ -6,7 +6,7 @@ aninames ships data files, not a service: a scheduled build takes every work and
 
 ## Layers
 
-Sources under different share-alike licenses cannot be merged into one database, so every built file holds one layer. Bangumi is the spine: only its works and characters become entities, an entity's id is its Bangumi id (`w/bangumi:247`, `c/bangumi:87968`), and the relations between works, a character's works and roles, popularity and the adult flag all come from it. The other sources only attach names, ids and tags to those entities, so `unlicensed`, which holds Bangumi, is always required and `core` and `kowiki` are optional.
+Sources under different share-alike licenses cannot be merged into one database, so every built file holds one layer. Bangumi is the spine: only its works and characters become entities, an entity's id is its Bangumi id (`w/bangumi:247`, `c/bangumi:87968`), and the relations between works, a character's works and roles, popularity and the adult flag all come from it (VNDB may also flag a visual novel adult). The other sources only attach names, ids and tags to those entities, so `unlicensed`, which holds Bangumi, is always required and `core` and `kowiki` are optional.
 
 | Layer | File | License | Sources |
 |---|---|---|---|
@@ -38,7 +38,7 @@ The same run checks pairs that must be one character (D.Va's Danbooru tag and he
 
 `mise run silver` hides the external ids that link characters across sources and measures how well names alone attach them to the same Bangumi character: 82.4% recall on 5,791 such pairs. Of the 3,898 pairs it counts as wrong, 3,757 put a qualified Danbooru tag (a costume, an alternate form, a collaboration version) on its base character, which the ids keep apart and the index means to join; without those it is 97.1% precision.
 
-Works and characters flagged adult (Bangumi `nsfw`; a character when all its Bangumi works are) are returned with `adult: true`; `search(query, { adult: false })` leaves them out.
+Works and characters flagged adult (Bangumi `nsfw`, or for a visual novel VNDB's when every official release is 18+; a character when all its Bangumi works are) are returned with `adult: true`; `search(query, { adult: false })` leaves them out.
 
 Korean names: 14,958 characters carry a Korean name from a source (Wikidata, Korean Wikipedia cast lists, Danbooru, Bangumi), 6,746 of them from Korean Wikipedia alone. The rest get generated spellings (fan style preferred, national standard and loanword forms ranked lower).
 

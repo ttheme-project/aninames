@@ -886,15 +886,16 @@ export async function build(): Promise<void> {
   }
   await mkdir(DIST, { recursive: true })
   const notes = new Map(await licenses(sources))
-  const adultWorks: Record<Layer, Set<string>> = { core: new Set(), kowiki: new Set(), unlicensed: new Set() }
+  const adultWorks = new Set<string>()
   for (const entity of entities.values()) {
     if (entity.kind !== 'work') continue
-    for (const m of entity.members) if (own(m) && m.entry.adult) adultWorks[m.layer].add(entity.id)
+    const vn = genresOf(entity).includes('vn')
+    if (entity.members.some((m) => (own(m) || (vn && m.source === 'vndb')) && m.entry.adult)) adultWorks.add(entity.id)
   }
   const adultCharacters = adultCharactersOf(
     [...entities.values()].map((entity) => ({ ...entity, members: entity.members.filter(own) })),
     (work) => resolve('work', work),
-    new Set(LAYERS.flatMap((layer) => [...adultWorks[layer]])),
+    adultWorks,
   )
   const outs: Out[] = []
   for (const layer of LAYERS) {
@@ -959,11 +960,9 @@ export async function build(): Promise<void> {
     }
     if (best > 0) insert.rank.run(entity.id, best)
     for (const work of works) insert.work.run(entity.id, work)
-    const flagged =
-      entity.kind === 'work'
-        ? adultWorks[layer].has(entity.id)
-        : entity.layer === layer && adultCharacters.has(entity.id)
-    if (flagged) insert.adult.run(entity.id)
+    if (entity.layer === layer && (entity.kind === 'work' ? adultWorks : adultCharacters).has(entity.id)) {
+      insert.adult.run(entity.id)
+    }
     for (const other of related) {
       insert.related.run(entity.id, other)
       insert.related.run(other, entity.id)
