@@ -105,7 +105,7 @@ const VNDB_FILE = /^https:\/\/t\.vndb\.org\/(?:cv|sf)\/\d+\/\d+\.jpg$/
 
 const VNDB_VN = /^v[1-9]\d*$/
 
-const SAFE_SEXUAL = 0.5
+const SAFE_SEXUAL = 1.5
 
 const SAFE_VIOLENCE = 1.5
 
@@ -449,7 +449,7 @@ function dims(shot: Shot): [number, number] {
   return Array.isArray(shot.dims) ? [count(shot.dims[0]), count(shot.dims[1])] : [0, 0]
 }
 
-async function vnArtOf(id: string, how: Reach): Promise<KeyArt | null> {
+async function vnArtOf(id: string, how: Reach): Promise<KeyArt | false | null> {
   if (!VNDB_VN.test(id)) return null
   const fields = ['url', 'dims', 'sexual', 'violence'].flatMap((field) => [`image.${field}`, `screenshots.${field}`])
   const answer = (await asked(
@@ -469,12 +469,13 @@ async function vnArtOf(id: string, how: Reach): Promise<KeyArt | null> {
   const [shot] = shots.toSorted((a, b) => dims(b)[0] - dims(a)[0])
   if (shot) return { src: shot.url, srcset: null, from: 'vndb', cover: false }
   const cover = vn?.image
-  return cover && safe(cover) ? { src: cover.url, srcset: null, from: 'vndb', cover: true } : null
+  if (!cover) return null
+  return safe(cover) ? { src: cover.url, srcset: null, from: 'vndb', cover: true } : false
 }
 
-type Step = () => Promise<Live<KeyArt | null>>
+type Step = () => Promise<Live<KeyArt | false | null>>
 
-function step<T>(run: () => Promise<T | null>, art: (found: T) => KeyArt): Step {
+function step<T>(run: () => Promise<T | null>, art: (found: T) => KeyArt | false): Step {
   return async () => {
     const { value, settled } = await settle(run, null)
     return { value: value === null ? null : art(value), settled }
@@ -539,6 +540,7 @@ export async function keyArtOf(picks: readonly Picks[], keys: Keys, how: Reach):
   for (const run of steps) {
     const found = await run()
     settled &&= found.settled
+    if (found.value === false) return { value: null, settled }
     if (found.value) return { value: found.value, settled }
   }
   return { value: null, settled }

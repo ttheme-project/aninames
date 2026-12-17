@@ -79,7 +79,7 @@ test('a source with no key is skipped, and a Bangumi cover comes last, marked as
   expect(asked.some((url) => url.includes('themoviedb'))).toBe(false)
 })
 
-test('a visual novel shows its widest safe VNDB screenshot, else its safe cover, before a Bangumi cover', async () => {
+test('a visual novel shows its widest VNDB screenshot short of explicit, else such a cover, and an explicit cover keeps the Bangumi one away too', async () => {
   const shot = (id: number, width: number, sexual: number, violence = 0) => ({
     url: `https://t.vndb.org/sf/${id % 100}/${id}.jpg`,
     dims: [width, (width * 9) / 16],
@@ -90,7 +90,7 @@ test('a visual novel shows its widest safe VNDB screenshot, else its safe cover,
     new Response(JSON.stringify({ results: [{ image, screenshots }] }), { status: 200 })
   const cover = { url: 'https://t.vndb.org/cv/82/95782.jpg', dims: [802, 1000], sexual: 0, violence: 0 }
   answering({
-    'kana/vn': vn(cover, [shot(101, 1920, 1), shot(102, 1280, 0), shot(103, 1920, 0, 2), shot(104, 800, 0)]),
+    'kana/vn': vn(cover, [shot(101, 1920, 2), shot(102, 1280, 1), shot(103, 1920, 0, 2), shot(104, 800, 0)]),
   })
   expect((await keyArtOf([{ vndb: 'v1', bangumi: 77 }], {}, NOW)).value).toEqual({
     src: 'https://t.vndb.org/sf/2/102.jpg',
@@ -98,17 +98,20 @@ test('a visual novel shows its widest safe VNDB screenshot, else its safe cover,
     from: 'vndb',
     cover: false,
   })
-  answering({ 'kana/vn': vn(cover, [shot(101, 1920, 1)]) })
+  answering({ 'kana/vn': vn({ ...cover, sexual: 1 }, [shot(101, 1920, 2)]) })
   expect((await keyArtOf([{ vndb: 'v1' }], {}, NOW)).value).toEqual({
     src: cover.url,
     srcset: null,
     from: 'vndb',
     cover: true,
   })
-  answering({
-    'kana/vn': vn({ ...cover, sexual: 1 }, []),
+  const bangumi = {
     '/subjects/77/': () => new Response(null, { status: 302, headers: { location: 'https://cdn.test/cover.jpg' } }),
-  })
+  }
+  const asked = answering({ 'kana/vn': vn({ ...cover, sexual: 2 }, []), ...bangumi })
+  expect(await keyArtOf([{ vndb: 'v1', bangumi: 77 }], {}, NOW)).toEqual({ value: null, settled: true })
+  expect(asked.some((url) => url.includes('/subjects/77/'))).toBe(false)
+  answering({ 'kana/vn': vn(null, []), ...bangumi })
   expect((await keyArtOf([{ vndb: 'v1', bangumi: 77 }], {}, NOW)).value?.from).toBe('bangumi')
 })
 

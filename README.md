@@ -95,7 +95,7 @@ const works = await names.tagged('lumen_song', { kind: 'work' })
 const art = await keyArtOf([picksOf(works)], { tmdb: TMDB_TOKEN }, { tries: 1, timeout: 3000 })
 ```
 
-It tries TMDB, an AniList banner, Steam and IGDB, then a visual novel's widest VNDB screenshot, else its VNDB cover, marked `cover`, taking only pictures VNDB rates safe, then a Bangumi cover, also marked `cover`. A source with no key is skipped; Bangumi answers an adult work's cover only with a key (`bangumi`, an access token).
+It tries TMDB, an AniList banner, Steam and IGDB, then a visual novel's widest VNDB screenshot, else its VNDB cover, marked `cover`, taking no picture VNDB rates explicit (an explicit VNDB cover also keeps the Bangumi cover away), then a Bangumi cover, also marked `cover`. A source with no key is skipped; Bangumi answers an adult work's cover only with a key (`bangumi`, an access token).
 
 ## Development
 
