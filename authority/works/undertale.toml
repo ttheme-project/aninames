@@ -43,6 +43,7 @@ bangumi = 60577
 id = "chara"
 native = ["キャラ"]
 danbooru = "chara_(undertale)"
+picture = "https://undertale.wiki/images/Chara_overworld.png"
 
 [[character]]
 id = "asriel-dreemurr"

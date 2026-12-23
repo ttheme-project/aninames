@@ -54,42 +54,52 @@ id = "ia"
 native = ["IA", "イア"]
 danbooru = "ia_(vocaloid)"
 sites = { konachan = "ia", yande = "ia" }
+anilist = 187466
+person = "IA"
 
 [[character]]
 id = "akita-neru"
 native = ["亞北ネル"]
 danbooru = "akita_neru"
+anilist = 16490
 
 [[character]]
 id = "rabbit-yukine"
 native = ["雪音", "ラビット・ユキネ"]
 danbooru = "rabbit_yukine"
+picture = "https://snowmiku.com/yukine/images/index/about/img_yukine_nekosumi.png"
+person = "Rabbit Yukine"
 
 [[character]]
 id = "yowane-haku"
 native = ["弱音ハク"]
 danbooru = "yowane_haku"
+anilist = 16491
 
 [[character]]
 id = "kamui-gakupo"
 native = ["神威がくぽ"]
 danbooru = "kamui_gakupo"
 sites = { yande = "camui_gackpo" }
+anilist = 22085
 
 [[character]]
 id = "otomachi-una"
 native = ["音街ウナ"]
 danbooru = "otomachi_una"
+anilist = 251228
 
 [[character]]
 id = "kaai-yuki"
 native = ["歌愛ユキ"]
 danbooru = "kaai_yuki"
+picture = "https://www.ah-soft.com/images/products/charactor/yuki.png"
 
 [[character]]
 id = "flower"
 native = ["flower", "フラワ", "v flower"]
 danbooru = "flower_(vocaloid)"
+picture = "https://gynoid.co.jp/images/item/16/slide1e8aab3180d9bec6dcf43fa66d994630f.png"
 
 [[character]]
 id = "luo-tianyi"
