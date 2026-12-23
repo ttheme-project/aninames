@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { Staged } from './build.ts'
+import type { Ref } from './model.ts'
 import { open, qualifiers } from './text.ts'
 
 const FILE = join(import.meta.dirname, '..', 'data', 'copyrights.json.gz')
@@ -45,21 +46,49 @@ export async function readCopyrights(path = FILE): Promise<Copyrights> {
   return { characters: drawnIn(characters), sizes: new Map(Object.entries(copyrights)), within: drawnIn(within) }
 }
 
-export function renamed(copyrights: Copyrights, staged: readonly Staged[]): Copyrights {
-  const names = new Map(
+function newNames(staged: readonly Staged[]): Map<Ref, Ref> {
+  return new Map(
     staged.flatMap(({ entry }) => (entry.family ? (entry.refs ?? []).map((old) => [old, entry.id] as const) : [])),
   )
+}
+
+export function upToDate(staged: readonly Staged[]): Staged[] {
+  const names = newNames(staged)
+  const now = (tag: Ref) => names.get(tag) ?? tag
+  return staged.map((s) => {
+    const { id, kind, family, nature, refs = [], home } = s.entry
+    const works = kind === 'work' && !family && refs.some((tag) => names.has(tag))
+    if (!nature && !home && !works) return s
+    return {
+      ...s,
+      entry: {
+        ...s.entry,
+        ...(nature ? { id: now(id) } : {}),
+        ...(home ? { home: now(`${TAG}${home}`).slice(TAG.length) } : {}),
+        ...(works ? { refs: [...new Set(refs.map(now))] } : {}),
+      },
+    }
+  })
+}
+
+export function renamed(copyrights: Copyrights, staged: readonly Staged[]): Copyrights {
+  const names = newNames(staged)
   const now = (tag: string) => (names.get(`${TAG}${tag}`) ?? `${TAG}${tag}`).slice(TAG.length)
   const summed = (counts: Iterable<readonly [tag: string, count: number]>, most = Number.POSITIVE_INFINITY) => {
     const sums = new Map<string, number>()
     for (const [tag, count] of counts) sums.set(now(tag), Math.min(most, (sums.get(now(tag)) ?? 0) + count))
     return sums
   }
-  const moved = ({ posts, works }: Drawn): Drawn => ({ posts, works: [...summed(works, posts)] })
+  const moved = (posts: number, works: Drawn['works']): Drawn => ({ posts, works: [...summed(works, posts)] })
+  const within = new Map<string, Drawn>()
+  for (const [tag, { posts, works }] of copyrights.within) {
+    const known = within.get(now(tag)) ?? { posts: 0, works: [] }
+    within.set(now(tag), moved(known.posts + posts, [...known.works, ...works]))
+  }
   return {
-    characters: new Map([...copyrights.characters].map(([tag, drawn]) => [tag, moved(drawn)])),
+    characters: new Map([...copyrights.characters].map(([tag, { posts, works }]) => [tag, moved(posts, works)])),
     sizes: summed(copyrights.sizes),
-    within: new Map([...copyrights.within].map(([tag, drawn]) => [now(tag), moved(drawn)])),
+    within,
   }
 }
 

@@ -1,7 +1,16 @@
 import { Database } from 'bun:sqlite'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { type Copyrights, closestWork, type Drawn, drawnOf, ownersOf, readCopyrights, renamed } from './copyrights.ts'
+import {
+  type Copyrights,
+  closestWork,
+  type Drawn,
+  drawnOf,
+  ownersOf,
+  readCopyrights,
+  renamed,
+  upToDate,
+} from './copyrights.ts'
 import {
   type Family,
   type FamilyKey,
@@ -13,7 +22,8 @@ import {
   tagTitle,
   titleName,
   type WorkGraph,
-  worksBelow,
+  worksMeant,
+  worksUnder,
 } from './families.ts'
 import { alike, levelsOf, tiesOf, upward, wordsOf } from './graph.ts'
 import {
@@ -32,6 +42,7 @@ import {
   castLines,
   keyOf,
   labelledUnder,
+  nearestFirst,
   outward,
   placeIn,
   type Seat,
@@ -55,10 +66,10 @@ import {
   SPINE,
 } from './model.ts'
 import { licenses } from './pack.ts'
-import { type Series, seatSeries } from './series.ts'
+import { seatSeries, seriesOf } from './series.ts'
 import { AUTHORITY } from './sources/authority.ts'
 import { load, NAMES } from './sources/index.ts'
-import { BANGUMI, calledAs, link, MEDIUM_ORDER, type Medium, mediaOf } from './spine.ts'
+import { BANGUMI, link, MEDIUM_ORDER, type Medium, mediaOf } from './spine.ts'
 import { readStage, stagePath } from './stage.ts'
 import {
   flat,
@@ -73,7 +84,7 @@ import {
   soundKeys,
   titleKey,
 } from './text.ts'
-import { type Titled, titledUnder } from './titled.ts'
+import { strangersIn, type Titled, titledUnder } from './titled.ts'
 import { node, refOf, type Union } from './union.ts'
 
 export const DIST = join(import.meta.dirname, '..', 'dist')
@@ -119,7 +130,7 @@ export async function readAll(): Promise<{ all: Staged[]; sources: Source[] }> {
     }
     console.log(`build: read ${name} (${source.layer}): ${entries.length} entries`)
   }
-  return { all, sources }
+  return { all: upToDate(all), sources }
 }
 
 interface Entity {
@@ -281,25 +292,19 @@ function attachEntries(
     }
     return out
   }
+  const meant = worksMeant(union, staged, graph)
   const castOf = (entry: Entry): Entity | undefined => {
-    const context = new Set<string>()
-    for (const work of entry.works ?? []) {
-      const root = workRoot(work)
-      if (root) for (const member of family(root)) context.add(member)
-    }
+    const context = new Set((entry.works ?? []).flatMap(meant).flatMap((root) => [...family(root)]))
     if (context.size === 0) return undefined
     const roots = new Set<string>()
     for (const text of entry.link ?? []) for (const root of characterNames.get(flat(text)) ?? []) roots.add(root)
     const inCast = [...roots].filter((root) => [...(characterWorks.get(root) ?? [])].some((work) => context.has(work)))
     return inCast.length === 1 ? entities.get(inCast[0] ?? '') : undefined
   }
-  const titlesIn = (tag: string) => {
-    const { loose = [], reached = [] } = graph.families.get(tag) ?? {}
-    const works = new Set([...loose, ...worksBelow(graph, tag), ...reached])
-    return [...works].flatMap((root) =>
+  const titlesIn = (tag: string) =>
+    [...worksUnder(graph, tag)].flatMap((root) =>
       (entities.get(root)?.members ?? []).flatMap((m) => m.entry.names.map((name) => flat(name.text))),
     )
-  }
   const spread = new Map<string, Set<string>>()
   const drawn = new Map(staged.flatMap((s) => (s.source === DANBOORU ? [[s.entry.id, s] as const] : [])))
   const heldBy = (kind: Kind, tag: string): Entity | undefined => {
@@ -533,22 +538,6 @@ function titlesUnder(
   return titles
 }
 
-function seriesOf(
-  staged: readonly Staged[],
-  union: Union,
-  rootOf: (work: string) => string,
-  known: (root: string) => boolean,
-): (Series & { from: Staged })[] {
-  const tagsCalled = calledAs(staged)
-  return staged.flatMap((s) => {
-    const { attach, kind, id, parts = [] } = s.entry
-    if (attach || kind !== 'work' || parts.length === 0) return []
-    const works = new Set([id, ...parts].map((ref) => rootOf(node('work', ref))).filter(known))
-    const called = tagsCalled(s.entry).map(keyOf)
-    return [{ key: keyOf(id), works: [...works], called, taken: union.anchored(node('work', id)), from: s }]
-  })
-}
-
 function lineageOf(
   union: Union,
   staged: readonly Staged[],
@@ -561,7 +550,7 @@ function lineageOf(
   const line = (root: string, tags: readonly string[], ties: Ties, found: readonly string[] = []) => {
     const up = new Set([...outward(ties, ...tags), ...found.flatMap((tag) => [tag, ...outward(ties, tag)])])
     for (const tag of tags) up.delete(tag)
-    if (up.size > 0) lines.set(root, [...up])
+    if (up.size > 0) lines.set(root, nearestFirst(up, ties))
   }
   const tagged = (root: string) => [...tagsOf(root, entities.get(root) as Entity, union).keys()]
   for (const [root, { kind }] of entities) if (kind === 'character') line(root, tagged(root), forms)
@@ -585,6 +574,7 @@ function lineageOf(
   const titlesOf = (root: string) =>
     entriesOf(root).flatMap((entry) => entry.names.flatMap(({ text, kind }) => (kind === 'official' ? [text] : [])))
   const startOf = titledUnder(staged, above, titlesUnder(works.keys(), tagged, titlesOf, above))
+  const strange = strangersIn(staged, works, tagged, titlesOf, above)
   const kin = () =>
     kinOf(graph, new Set([...works].flatMap(([root, { tag, under, wide }]) => (tag || under || wide ? [root] : []))))
   const near = namedNearby(works, kin(), names, above)
@@ -593,9 +583,12 @@ function lineageOf(
     const called = titlesOf(root)
     const title = called.map(startOf).find(Boolean)
     const by = (how: Titled['by']) => admitted(root, title?.by === how ? [title.tag] : [])
-    const exact = [...told(root), ...by('own name'), ...admitted(root, [votedBy(casts.get(root) ?? [], above)])]
+    const fits = (tag: string) => tag === title?.tag || !strange(root, tag)
+    const cast = votedBy(casts.get(root) ?? [], above)
+    const voted = cast && [cast, ...outward(above, cast)].find(fits)
+    const exact = [...told(root), ...by('own name'), ...admitted(root, [voted])]
     const wide = [...said(root), ...loose(root), ...by('shared name')]
-    const hints = [...by('words inside'), ...near(root, called[0] ?? '')]
+    const hints = [...by('words inside'), ...near(root, called[0] ?? '').filter(fits)]
     Object.assign(work, placeIn({ exact, wide, hints }, above), { hints })
   }
   const place = (seated: ReadonlyMap<string, readonly string[]> = new Map()) => {
@@ -626,7 +619,7 @@ function lineageOf(
   const sizes = new Map<string, number>()
   const tagsUnder = (root: string) => [...tagged(root), ...(lines.get(root) ?? [])]
   for (const root of works.keys()) for (const tag of tagsUnder(root)) sizes.set(tag, (sizes.get(tag) ?? 0) + 1)
-  const series = seriesOf(staged, union, rootOf, (root) => works.has(root) && entriesOf(root).length > 0)
+  const series = seriesOf(staged, union, graph, rootOf, (root) => works.has(root) && entriesOf(root).length > 0)
   const { alone, under, tied } = seatSeries(series, tagsUnder, (tag) => sizes.get(tag) ?? 0, above)
   for (const [tag, up] of tied) tie(above, tag, up)
   for (const [root, [key]] of under) {
@@ -634,10 +627,23 @@ function lineageOf(
     if (work && !work.tag && !work.under) work.wide ??= key
   }
   const keys = place(under)
+  const naming = Map.groupBy(
+    staged.filter(({ entry }) => entry.attach && !entry.kind),
+    ({ entry }) => entry.refs?.[0],
+  )
   for (const { key, from } of series.filter(({ key }) => alone.includes(key))) {
-    const root = node('work', from.entry.id)
-    entities.set(root, { id: `w/${from.entry.id}`, kind: 'work', layer: SPINE, members: [from], nature: 'franchise' })
-    keys.set(root, { key, tier: 0 })
+    const [first] = from as [Staged]
+    const root = node('work', first.entry.id)
+    const members = from.flatMap((s) => [s, ...(naming.get(s.entry.id) ?? [])])
+    for (const { entry } of from) union.union(root, node('work', entry.id))
+    entities.set(union.find(root), {
+      id: `w/${first.entry.id}`,
+      kind: 'work',
+      layer: SPINE,
+      members,
+      nature: 'franchise',
+    })
+    keys.set(union.find(root), { key, tier: 0 })
   }
   console.log(`build: ${alone.length} series with no tag of their own are a franchise of the works Wikidata lists`)
   return { above, keys, lines }
@@ -1193,6 +1199,16 @@ export function adultCharactersOf(
   return out
 }
 
+export function adultTagsOf(
+  works: Iterable<readonly [work: string, tags: readonly string[]]>,
+  adult: ReadonlySet<string>,
+): Set<string> {
+  const grown = new Set<string>()
+  const plain = new Set<string>()
+  for (const [work, tags] of works) for (const tag of tags) (adult.has(work) ? grown : plain).add(tag)
+  return grown.difference(plain)
+}
+
 export async function build(): Promise<void> {
   const started = performance.now()
   const { all: staged, sources } = await readAll()
@@ -1217,6 +1233,20 @@ export async function build(): Promise<void> {
   console.log(`build: ${homes.size} characters have a home tag`)
   const familyHomes = homesInFamilies(union, entities, keys, homes)
   console.log(`build: ${keys.size} works with no tag of their own have a family, ${familyHomes} characters their home`)
+  const adultWorks = new Set<string>()
+  for (const entity of entities.values()) {
+    if (entity.kind !== 'work') continue
+    const vn = genresOf(entity).includes('vn')
+    if (entity.members.some((m) => (own(m) || (vn && m.source === 'vndb')) && m.entry.adult)) adultWorks.add(entity.id)
+  }
+  const lined = [...lines].flatMap(([root, tags]) => {
+    const { id, kind, members } = entities.get(root) as Entity
+    return kind === 'work' && members.some(own) ? [[id, tags] as const] : []
+  })
+  const adultTags = adultTagsOf(lined, adultWorks)
+  for (const { id, kind, members } of entities.values()) {
+    if (kind === 'work' && !members.some(own) && adultTags.has(keyOf(id.slice('w/'.length)))) adultWorks.add(id)
+  }
   const peaks = peaksOf(entities, graph, lines)
   console.log(
     `build: ${lines.size} works and characters are under a broader tag, ${peaks.size} tags have works under them`,
@@ -1229,12 +1259,6 @@ export async function build(): Promise<void> {
   }
   await mkdir(DIST, { recursive: true })
   const notes = new Map(await licenses(sources))
-  const adultWorks = new Set<string>()
-  for (const entity of entities.values()) {
-    if (entity.kind !== 'work') continue
-    const vn = genresOf(entity).includes('vn')
-    if (entity.members.some((m) => (own(m) || (vn && m.source === 'vndb')) && m.entry.adult)) adultWorks.add(entity.id)
-  }
   const adultCharacters = adultCharactersOf(
     [...entities.values()].map((entity) => ({ ...entity, members: entity.members.filter(own) })),
     (work) => resolve('work', work),

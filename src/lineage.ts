@@ -1,5 +1,6 @@
 import type { Staged } from './build.ts'
 import { type Copyrights, containersOf, ownedBy, surely } from './copyrights.ts'
+import { qualifiers } from './text.ts'
 
 const TAG = 'danbooru:'
 
@@ -21,6 +22,25 @@ export function refOfKey(key: string): string {
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+export function nearestFirst(tags: Iterable<string>, ties: Ties): string[] {
+  const below = new Map([...tags].map((tag) => [tag, 0]))
+  const count = (tag: string, by: number) => {
+    for (const up of ties.get(tag) ?? []) if (below.has(up)) below.set(up, (below.get(up) ?? 0) + by)
+  }
+  for (const tag of below.keys()) count(tag, 1)
+  const free = () => {
+    for (const [tag, left] of below) if (left === 0) return tag
+    return below.keys().next().value
+  }
+  const out: string[] = []
+  for (let next = free(); next !== undefined; next = free()) {
+    below.delete(next)
+    count(next, -1)
+    out.push(next)
+  }
+  return out
+}
+
 export function outward(ties: Ties, ...from: string[]): string[] {
   const seen = new Set(from)
   for (let frontier = from; frontier.length > 0; ) {
@@ -28,8 +48,7 @@ export function outward(ties: Ties, ...from: string[]): string[] {
     frontier = [...new Set(next)].sort(byText)
     for (const at of frontier) seen.add(at)
   }
-  for (const at of from) seen.delete(at)
-  return [...seen]
+  return nearestFirst(seen, ties).filter((at) => !from.includes(at))
 }
 
 export function turned(ties: Ties): Map<string, Set<string>> {
@@ -91,6 +110,41 @@ export function standing(
 
 export function narrowest(tags: readonly string[], above: Ties): string | undefined {
   return tags.find((tag) => !tags.some((other) => outward(above, other).includes(tag)))
+}
+
+const ROMAN: Readonly<Record<string, number>> = {
+  i: 1,
+  ii: 2,
+  iii: 3,
+  iv: 4,
+  v: 5,
+  vi: 6,
+  vii: 7,
+  viii: 8,
+  ix: 9,
+  x: 10,
+  xi: 11,
+  xii: 12,
+  xiii: 13,
+  xiv: 14,
+  xv: 15,
+  xvi: 16,
+}
+
+const DIGITS = /(?<![\da-z])\d{1,2}(?![\da-z])/g
+
+const NUMERALS = /(?<![\da-z])(?:\d{1,2}|[ivx]+)(?![\da-z])/g
+
+const spelled = (text: string) => text.normalize('NFKC').toLowerCase()
+
+export function otherNumber(tag: string, titles: readonly string[]): boolean {
+  const last = spelled(qualifiers(tag.replace(/_/g, ' ')).base).match(/\s(\d{1,2}|[ivx]+)$/)?.[1] ?? ''
+  const roman = ROMAN[last]
+  const own = roman ?? Number(last)
+  if (!own) return false
+  const words = titles.flatMap((title) => spelled(title).match(roman ? NUMERALS : DIGITS) ?? [])
+  const numbers = words.map((word) => ROMAN[word] ?? Number(word))
+  return numbers.length > 0 && !numbers.includes(own)
 }
 
 export interface Evidence {

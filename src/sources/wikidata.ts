@@ -312,7 +312,7 @@ function naturesQuery(endpoint: Endpoint): string {
   const flags = Object.keys(NATURES)
     .map((q) => `wd:${q}`)
     .join(' ')
-  return `${PREFIXES}SELECT DISTINCT ?v ?type WHERE { ${endpoint.hint} ?item wdt:P13236 ?v . VALUES ?flag { ${flags} } ?item wdt:P31 ?flag . ?item wdt:P31 ?type }`
+  return `${PREFIXES}SELECT DISTINCT ?item ?v ?type WHERE { ${endpoint.hint} ?item wdt:P13236 ?v . VALUES ?flag { ${flags} } ?item wdt:P31 ?flag . ?item wdt:P31 ?type }`
 }
 
 function sparql(query: Query, endpoint: Endpoint, linked: string[]): string {
@@ -617,13 +617,15 @@ function namesOf(item: Item): Name[] {
   return out
 }
 
-function entryOf(q: string, kind: Kind, item: Item): Entry {
+type Placed = Pick<Item, 'refs' | 'parts'>
+
+function entryOf(q: string, kind: Kind, item: Item, at: Placed = item): Entry {
   const entry: Entry = { id: ref('wikidata', q), kind, names: namesOf(item) }
-  const refs = unique(item.refs)
+  const refs = unique(at.refs)
   if (refs.length > 0) entry.refs = refs
   const works = unique(item.works)
   if (works.length > 0) entry.works = works
-  const parts = unique(item.parts)
+  const parts = unique(at.parts)
   if (parts.length > 0) entry.parts = parts
   if (item.rank !== undefined) entry.rank = item.rank
   if (item.year !== undefined) entry.year = item.year
@@ -659,19 +661,41 @@ export function linkEntries(
   }))
 }
 
-async function naturesOf(raw: string): Promise<Map<Ref, Nature>> {
-  const types = new Map<Ref, string[]>()
-  for (const row of await rowsOf(raw, NATURES_FILE)) {
-    const type = qid(row.type)
-    const tag = row.v && danbooru(row.v.value)
-    if (tag && type) types.set(tag, [...(types.get(tag) ?? []), type])
+function naturesOf(rows: readonly Record<string, Term>[]): Map<string, Nature> {
+  const types = new Map<string, string[]>()
+  for (const { item, type } of rows) {
+    const [q, said] = [qid(item), qid(type)]
+    if (!q) throw new Error(`aninames: ${NATURES_FILE}.json names no items; run fetch wikidata again`)
+    if (said) types.set(q, [...(types.get(q) ?? []), said])
   }
   return new Map(
-    [...types].flatMap(([tag, kinds]) => {
-      const nature = natureOf(kinds)
-      return nature ? [[tag, nature] as const] : []
+    [...types].flatMap(([q, said]) => {
+      const nature = natureOf(said)
+      return nature ? [[q, nature] as const] : []
     }),
   )
+}
+
+const isTag = (id: Ref) => id.startsWith('danbooru:')
+
+export function tagsSaid(items: ReadonlyMap<string, Placed>, natures: ReadonlyMap<string, Nature>): Map<Ref, Nature> {
+  const said = new Map<Ref, Nature>()
+  for (const [q, { refs }] of items) {
+    const [nature, tags] = [natures.get(q), refs.filter(isTag)]
+    if (!nature) continue
+    for (const tag of tags) {
+      const known = said.get(tag)
+      if (!known || NATURE_ORDER.indexOf(nature) < NATURE_ORDER.indexOf(known)) said.set(tag, nature)
+    }
+  }
+  return said
+}
+
+export function placed({ refs, parts }: Placed, nature: Nature | undefined, said: ReadonlyMap<Ref, Nature>): Placed {
+  const tags = refs.filter(isTag)
+  return nature === 'franchise' && tags.length > 0
+    ? { refs: tags, parts: [...parts, ...refs.filter((id) => !isTag(id))] }
+    : { refs: refs.filter((id) => said.get(id) !== 'franchise'), parts }
 }
 
 async function* stage(raw: string): AsyncIterable<Entry> {
@@ -679,26 +703,21 @@ async function* stage(raw: string): AsyncIterable<Entry> {
   for (const query of QUERIES) {
     if (query.group !== 'natures') gather(items[kindOf(query.group)], query, await rowsOf(raw, query.file))
   }
-  const natures = await naturesOf(raw)
+  const natures = naturesOf(await rowsOf(raw, NATURES_FILE))
+  const said = tagsSaid(items.work, natures)
   for (const [q, item] of items.character) {
     yield entryOf(q, 'character', item)
   }
   for (const [q, item] of items.work) {
     if (items.character.has(q)) continue
-    const entry = entryOf(q, 'work', item)
-    const tags = item.refs.filter((id) => natures.get(id) === 'franchise')
-    if (tags.length > 0) {
-      entry.refs = unique(tags)
-      entry.parts = unique([...item.parts, ...item.refs.filter((id) => !tags.includes(id))])
-    }
-    yield entry
+    yield entryOf(q, 'work', item, placed(item, natures.get(q), said))
   }
   const held = new Set([...items.work.values()].flatMap((item) => item.refs))
   for (const { file, to } of LINKS) {
     if (!(await Bun.file(join(raw, `${file}.json`)).exists())) continue
     yield* linkEntries(await rowsOf(raw, file), to, held)
   }
-  for (const [id, nature] of natures) yield { id, attach: true, nature, names: [] }
+  for (const [id, nature] of said) yield { id, attach: true, nature, names: [] }
 }
 
 async function dated(raw: string): Promise<string | undefined> {

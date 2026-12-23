@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { brokenRules, lostFrom } from '../src/audit.ts'
-import { adultCharactersOf, genresFrom, namesOf, schema } from '../src/build.ts'
+import { adultCharactersOf, adultTagsOf, genresFrom, namesOf, schema } from '../src/build.ts'
 import {
   dominantOf,
   familyKeysOf,
@@ -21,9 +21,9 @@ import {
 import { crossoversOf, gatheringsOf, joinedParts } from '../src/graph.ts'
 import { chosenOf, homeOf, learnedOf, settledTiers, tierOf } from '../src/homes.ts'
 import { priorOf } from '../src/match.ts'
-import type { Entry, Name, Ref } from '../src/model.ts'
+import type { Entry, Name, Nature, Ref } from '../src/model.ts'
 import { gameGenres, labelsOf } from '../src/sources/bangumi.ts'
-import { labelsIn, natureOf } from '../src/sources/wikidata.ts'
+import { labelsIn, natureOf, placed, tagsSaid } from '../src/sources/wikidata.ts'
 import { flat } from '../src/text.ts'
 import { titledUnder } from '../src/titled.ts'
 
@@ -182,6 +182,16 @@ test('a character is adult only when every work it is in, in any layer, is adult
     new Set(['w/vndb:v1']),
   )
   expect([...found]).toEqual(['c/parody'])
+})
+
+test('a tag is adult only when every work under it is', () => {
+  const works: [string, string[]][] = [
+    ['w/1', ['velvet_nights', 'velvet']],
+    ['w/2', ['velvet']],
+    ['w/3', ['harbor']],
+  ]
+  expect([...adultTagsOf(works, new Set(['w/1']))]).toEqual(['velvet_nights'])
+  expect([...adultTagsOf(works, new Set(['w/1', 'w/2']))]).toEqual(['velvet_nights', 'velvet'])
 })
 
 test('whatever members a character is split into, it is adult exactly when it has works and every one is adult', () => {
@@ -625,6 +635,21 @@ test('a tag has a nature only when every type its item states names one', () => 
   expect(natureOf([])).toBeUndefined()
 })
 
+test('of two items with one tag the franchise takes the tag, and the work keeps its catalog ids', () => {
+  const items = new Map<string, { refs: Ref[]; parts: Ref[] }>([
+    ['Q1', { refs: ['danbooru:harbor', 'mal:1'], parts: [] }],
+    ['Q2', { refs: ['danbooru:harbor', 'igdb:2'], parts: ['mal:1'] }],
+    ['Q3', { refs: ['danbooru:lantern', 'mal:3'], parts: [] }],
+  ])
+  const natures = new Map<string, Nature>([['Q2', 'franchise']])
+  const said = tagsSaid(items, natures)
+  expect([...said]).toEqual([['danbooru:harbor', 'franchise']])
+  const at = (q: string) => placed(items.get(q) ?? { refs: [], parts: [] }, natures.get(q), said)
+  expect(at('Q1')).toEqual({ refs: ['mal:1'], parts: [] })
+  expect(at('Q2')).toEqual({ refs: ['danbooru:harbor'], parts: ['mal:1', 'igdb:2'] })
+  expect(at('Q3')).toEqual({ refs: ['danbooru:lantern', 'mal:3'], parts: [] })
+})
+
 test('a tag finds a title by its leading words, never by part of a word', () => {
   expect(startsWith(['tide', 'runner', 'ii'], ['tide', 'runner'])).toBe(true)
   expect(startsWith(['tide', 'runner'], ['tide', 'runner'])).toBe(true)
@@ -632,7 +657,7 @@ test('a tag finds a title by its leading words, never by part of a word', () => 
   expect(startsWith(['tide'], ['tide', 'runner'])).toBe(false)
 })
 
-test('a title goes under the tag whose name of two words it starts with or whose long Japanese name it holds whole, the longest such name, the broadest of the tags that share it, and none a qualifier tells apart or that stops at “of”, else words inside it; a katakana name no work of the tag is titled with counts only as the whole title or when long and set apart, and one six other tags of the franchise begin with is the franchise’s', () => {
+test('a title goes under the tag whose name of two words it starts with or whose long Japanese name it holds whole, the longest such name, the broadest of the tags that share it, and none a qualifier tells apart, that stops at “of” or that runs over a colon into the middle of a phrase, else words inside it; a katakana name no work of the tag is titled with counts only as the whole title or when long and set apart, and one six other tags of the franchise begin with is the franchise’s', () => {
   const copyright = (tag: string, ...link: string[]) => ({
     source: 'danbooru',
     layer: 'unlicensed' as const,
@@ -679,6 +704,9 @@ test('a title goes under the tag whose name of two words it starts with or whose
   expect(under('Sound Harbor III -Gravity Wars-')).toBe('sound_harbor')
   expect(under('Sound Harbor Gravity Wars Encore')).toBe('sound_harbor_wars')
   expect(under('Sound Harbors')).toBeUndefined()
+  expect(under('Sound: Harbor Nights')).toBeUndefined()
+  expect(under('Sound: Harbor')).toBe('sound_harbor')
+  expect(under('Sound Harbor: Gravity Wars Encore')).toBe('sound_harbor_wars')
   expect(under('[Sound Harbor] 3rd Anniversary')).toBe('sound_harbor')
   expect(under('第2次超港湾機械大戦α外伝')).toBe('super_harbor_wars')
   expect(under('第2次超港湾機械大戦')).toBeUndefined()

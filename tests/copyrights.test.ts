@@ -1,7 +1,16 @@
 import { expect, test } from 'bun:test'
 import type { Staged } from '../src/build.ts'
-import { apart, type Copyrights, closestWork, type Drawn, drawnOf, ownersOf, renamed } from '../src/copyrights.ts'
-import type { Ref } from '../src/model.ts'
+import {
+  apart,
+  type Copyrights,
+  closestWork,
+  type Drawn,
+  drawnOf,
+  ownersOf,
+  renamed,
+  upToDate,
+} from '../src/copyrights.ts'
+import type { Entry, Ref } from '../src/model.ts'
 import { link } from '../src/spine.ts'
 import { node } from '../src/union.ts'
 
@@ -221,13 +230,14 @@ test('a franchise tag no title places goes to the earliest work its name is in a
   expect(graph.families.get('danbooru:star_saga')?.works).toEqual([node('work', 'bangumi:1')])
 })
 
+const renamedTag = (now: string, old: string) => ({
+  source: 'danbooru',
+  layer: 'unlicensed' as const,
+  popularity: 0,
+  entry: { id: `danbooru:${now}` as const, family: true, names: [], refs: [`danbooru:${old}` as const] },
+})
+
 test('what was counted under the old name of a copyright tag counts for the current one', () => {
-  const tag = (now: string, old: string) => ({
-    source: 'danbooru',
-    layer: 'unlicensed' as const,
-    popularity: 0,
-    entry: { id: `danbooru:${now}` as const, family: true, names: [], refs: [`danbooru:${old}` as const] },
-  })
   const { characters, sizes, within } = renamed(
     {
       characters: new Map([
@@ -248,14 +258,36 @@ test('what was counted under the old name of a copyright tag counts for the curr
         ['harbor', 30],
         ['tidewater', 20],
       ]),
-      within: new Map([['old_harbor', { posts: 60, works: [['old_coast', 58]] }]]),
+      within: new Map([
+        ['harbor', { posts: 30, works: [['coast', 29]] }],
+        ['old_harbor', { posts: 60, works: [['old_coast', 58]] }],
+      ]),
     },
-    [tag('harbor', 'old_harbor'), tag('coast', 'old_coast')],
+    [renamedTag('harbor', 'old_harbor'), renamedTag('coast', 'old_coast')],
   )
   expect(characters.get('ila')?.works).toEqual([
     ['harbor', 10],
     ['tidewater', 2],
   ])
   expect(Object.fromEntries(sizes)).toEqual({ harbor: 90, tidewater: 20 })
-  expect(within.get('harbor')).toEqual({ posts: 60, works: [['coast', 58]] })
+  expect(within.get('harbor')).toEqual({ posts: 90, works: [['coast', 87]] })
+})
+
+test('what another source says of the old name of a copyright tag is said of the current one, and a character keeps its own tags', () => {
+  const said = (source: string, entry: Entry): Staged => ({ source, layer: 'core', popularity: 0, entry })
+  const tags = [renamedTag('harbor_(series)', 'harbor')]
+  const old = [
+    said('wikidata', { id: 'wikidata:Q1', kind: 'work', names: [], refs: ['danbooru:harbor', 'mal:1'] }),
+    said('wikidata', { id: 'danbooru:harbor', attach: true, nature: 'franchise', names: [] }),
+    said('wikidata', { id: 'wikidata:Q2', kind: 'character', names: [], refs: ['danbooru:harbor'] }),
+    said('authority', { id: 'authority:harbor/mina', kind: 'character', names: [], home: 'harbor' }),
+  ]
+  const now = upToDate([...tags, ...old]).map(({ entry: { id, refs, home } }) => ({ id, refs, home }))
+  expect(now).toEqual([
+    { id: 'danbooru:harbor_(series)', refs: ['danbooru:harbor'], home: undefined },
+    { id: 'wikidata:Q1', refs: ['danbooru:harbor_(series)', 'mal:1'], home: undefined },
+    { id: 'danbooru:harbor_(series)', refs: undefined, home: undefined },
+    { id: 'wikidata:Q2', refs: ['danbooru:harbor'], home: undefined },
+    { id: 'authority:harbor/mina', refs: undefined, home: 'harbor_(series)' },
+  ])
 })

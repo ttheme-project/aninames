@@ -1,5 +1,6 @@
 import type { Staged } from './build.ts'
-import { outward, type Ties, turned } from './lineage.ts'
+import type { KeyedWork } from './families.ts'
+import { otherNumber, outward, type Ties, turned } from './lineage.ts'
 import { flat, japanese, open, qualifiers, titleWords } from './text.ts'
 
 const TAG = 'danbooru:'
@@ -10,6 +11,10 @@ const LEAST_WORDS = 2
 
 const UNFINISHED = 'of'
 
+const LEAST_NAME = 4
+
+const LEAST_JAPANESE_NAME = 3
+
 const LEAST_JAPANESE = 8
 
 const LONG_KATAKANA = 10
@@ -19,6 +24,8 @@ const LEAST_SIBLINGS = 6
 const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/u
 
 const ALL_KATAKANA = /^[\p{Script=Katakana}ー\P{L}]+$/u
+
+const BREAK = /[:：]/
 
 const BRACKETS = /[[\]()（）「」『』【】《》〈〉“”"]/g
 
@@ -74,6 +81,7 @@ export function titledUnder(
   titles: Ties,
 ): (title: string) => Titled | undefined {
   const worded = new Map<string, Set<string>>()
+  const broken = new Set<string>()
   const written = new Map<string, Set<string>>()
   const borrowed = new Map<string, Set<string>>()
   const starts = new Map<string, Set<string>>()
@@ -92,7 +100,10 @@ export function titledUnder(
       const name = flat(text)
       if (vague.has(name)) continue
       const whole = words.length >= LEAST_WORDS && words.at(-1) !== UNFINISHED
-      if (whole && words.join('').length >= LEAST_LETTERS) remember(worded, words.join(' '), tag)
+      if (whole && words.join('').length >= LEAST_LETTERS) {
+        remember(worded, words.join(' '), tag)
+        if (BREAK.test(text)) broken.add(words.join(' '))
+      }
       if (!japanese(text) || name.length < LEAST_JAPANESE) continue
       remember(names, tag, name)
       const own = !ALL_KATAKANA.test(text) || [...(titles.get(tag) ?? [])].some((title) => title.includes(name))
@@ -108,10 +119,14 @@ export function titledUnder(
     return tag ? { tag, by: tags.size > 1 ? 'shared name' : 'own name' } : undefined
   }
   const starting = (text: string) => {
-    const words = titleWords(text.replace(BRACKETS, ' '))
+    const spans = text.replace(BRACKETS, ' ').split(BREAK).map(titleWords)
+    const words = spans.flat()
+    const ends = new Set(spans.map((_, at) => spans.slice(0, at + 1).flat().length))
+    const whole = (name: string, at: number) => at <= (spans[0] ?? []).length || ends.has(at) || broken.has(name)
     for (let at = words.length; at >= LEAST_WORDS; at--) {
-      const tags = worded.get(words.slice(0, at).join(' '))
-      if (tags) return tags
+      const name = words.slice(0, at).join(' ')
+      const tags = worded.get(name)
+      if (tags && whole(name, at)) return tags
     }
     return undefined
   }
@@ -144,5 +159,55 @@ export function titledUnder(
     const tags = title.normalize('NFKC').split(JAPANESE).slice(1).map(starting).find(Boolean)
     const tag = tags && broadest(tags)
     return tag ? { tag, by: 'words inside' } : undefined
+  }
+}
+
+const sameStart = (a: string, b: string) => {
+  let at = 0
+  while (at < a.length && a[at] === b[at]) at++
+  return at
+}
+
+export function strangersIn(
+  staged: readonly Staged[],
+  works: ReadonlyMap<string, Pick<KeyedWork, 'year'>>,
+  tagged: (root: string) => readonly string[],
+  titlesOf: (root: string) => readonly string[],
+  above: Ties,
+): (root: string, tag: string) => boolean {
+  const names = new Map(
+    staged.flatMap(({ entry }) =>
+      entry.family ? [[entry.id.slice(TAG.length), new Set(entry.link?.map(flat))] as const] : [],
+    ),
+  )
+  const since = new Map<string, number>()
+  const titles = new Map<string, Set<string>>()
+  for (const [root, { year }] of works) {
+    const tags = tagged(root)
+    for (const tag of [...tags, ...outward(above, ...tags)]) {
+      if (year) since.set(tag, Math.min(since.get(tag) ?? year, year))
+    }
+    for (const tag of tags) {
+      titles.set(tag, (titles.get(tag) ?? new Set<string>()).union(new Set(titlesOf(root).map(flat))))
+    }
+  }
+  return (root, tag) => {
+    const broader = outward(above, tag)
+    if (broader.length === 0 || qualifiers(tag.replace(/_/g, ' ')).quals.some(open)) return false
+    const said = titlesOf(root)
+    if (otherNumber(tag, said)) return true
+    if ((works.get(root)?.year ?? Number.POSITIVE_INFINITY) >= (since.get(tag) ?? 0)) return false
+    const wider = new Set(broader.flatMap((up) => [...(names.get(up) ?? [])]))
+    const long = (name: string) => name.length >= (japanese(name) ? LEAST_JAPANESE_NAME : LEAST_NAME)
+    const own = [...(names.get(tag) ?? [])].filter((name) => long(name) && !wider.has(name))
+    const held = [...(titles.get(tag) ?? [])]
+    const beyond = (start: string) =>
+      start.length > Math.max(LEAST_NAME, ...[...wider].flatMap((name) => (start.includes(name) ? name.length : [])))
+    const called = said.map(flat)
+    return !called.some(
+      (title) =>
+        [...own, ...held].some((name) => title.includes(name)) ||
+        held.some((other) => sameStart(title, other) < title.length && beyond(title.slice(0, sameStart(title, other)))),
+    )
   }
 }

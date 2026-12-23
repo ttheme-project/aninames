@@ -2,11 +2,14 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import type { Staged } from '../src/build.ts'
 import type { Copyrights } from '../src/copyrights.ts'
+import { worksMeant } from '../src/families.ts'
 import {
   castLines,
   labelledUnder,
   linesOf,
   narrowest,
+  nearestFirst,
+  otherNumber,
   outward,
   placeIn,
   standing,
@@ -14,8 +17,9 @@ import {
   votedBy,
 } from '../src/lineage.ts'
 import type { Entry, Ref } from '../src/model.ts'
-import { seatSeries } from '../src/series.ts'
+import { seatSeries, seriesOf } from '../src/series.ts'
 import { link } from '../src/spine.ts'
+import { strangersIn } from '../src/titled.ts'
 import { node } from '../src/union.ts'
 
 const ties = (pairs: [string, string][]) => {
@@ -129,6 +133,19 @@ test('the tags above a tag come nearest first, whatever loops the ties hold', ()
   expect(outward(above, 'harbor')).toEqual(['tidewater'])
   expect(outward(turned(above), 'harbor')).toEqual(['harbor_arcade', 'tidewater', 'harbor_arcade_2'])
   expect(narrowest(['harbor', 'harbor_arcade_2', 'harbor_arcade'], above)).toBe('harbor_arcade_2')
+
+  const both = ties([
+    ['lantern_song', 'lantern'],
+    ['lantern_song', 'lantern_south'],
+    ['lantern_south', 'lantern'],
+  ])
+  expect(outward(both, 'lantern_song')).toEqual(['lantern_south', 'lantern'])
+  expect(nearestFirst(['lantern', 'tidewater', 'lantern_song', 'lantern_south'], both)).toEqual([
+    'tidewater',
+    'lantern_song',
+    'lantern_south',
+    'lantern',
+  ])
 })
 
 test('a tag goes under those danbooru implies, and under one that nearly all its posts carry when nothing implies it', () => {
@@ -195,7 +212,7 @@ test('a tag its franchise qualifies joins the work of its name that says it is o
   expect(song(['漫画']).get('danbooru:lighthouse_(manga)')?.works).toEqual(['work|bangumi:1'])
 })
 
-test('a series is the tag with its name or the one three quarters of its works are under, which takes the rest, else a franchise above the tags mostly made of its works', () => {
+test('a series is the tag with its name or the one three quarters of its works are under, which takes the rest, else a franchise above the tags mostly made of its works, and so is a tag that is a series', () => {
   const tags: Record<string, string[]> = {
     dance: ['harbor_dance', 'harbor'],
     run: ['harbor_run', 'harbor'],
@@ -203,6 +220,8 @@ test('a series is the tag with its name or the one three quarters of its works a
     trigger: ['tide_trigger'],
     cross: ['tide_cross'],
     crossover: ['lantern_wars'],
+    'new moon': ['new_moon'],
+    'full moon': ['full_moon'],
   }
   const above = ties([
     ['harbor_dance', 'harbor'],
@@ -216,6 +235,7 @@ test('a series is the tag with its name or the one three quarters of its works a
       { key: 'series-lantern', works: ['crossover', 'lantern 1', 'lantern 2'], called: [], taken: true },
       { key: 'series-named', works: ['dance', 'dance book', 'dance film'], called: ['moon', 'harbor'], taken: false },
       { key: 'series-single', works: ['lonely'], called: [], taken: false },
+      { key: 'moon', works: ['new moon', 'full moon', 'moon film'], called: [], taken: true, tag: 'moon' },
     ],
     (work) => tags[work] ?? [],
     (tag) => (tag === 'lantern_wars' ? 9 : 1),
@@ -224,10 +244,202 @@ test('a series is the tag with its name or the one three quarters of its works a
   for (const work of ['harbor book', 'dance book', 'dance film']) expect(seats.under.get(work)).toEqual(['harbor'])
   expect(seats.alone).toEqual(['series-tide'])
   for (const work of ['trigger', 'crossover', 'tide book']) expect(seats.under.get(work)).toEqual(['series-tide'])
+  expect(seats.under.get('moon film')).toEqual(['moon'])
   expect(seats.tied).toEqual([
     ['tide_trigger', 'series-tide'],
     ['tide_cross', 'series-tide'],
+    ['new_moon', 'moon'],
+    ['full_moon', 'moon'],
   ])
+})
+
+const series = (id: Ref, parts: Ref[], ...names: string[]): Staged =>
+  staged('wikidata', { id, kind: 'work', names: names.map((text) => ({ text, lang: 'ja', kind: 'official' })), parts })
+
+test('a tag with no work, or one titled like the parts, is the series of its name, not a work whose title starts so; a wider tag only by its own name', () => {
+  const tag = (staged: Staged[], id: string, item: Ref) => {
+    const { union, graph } = link(staged, false, counts())
+    const { works, loose } = graph.families.get(`danbooru:${id}`) ?? {}
+    return { works, loose, joined: union.anchorOf(node('work', item)) === `work|danbooru:${id}` }
+  }
+  const shows = [game('bangumi:1', '灯火物語', 2001, 90), game('bangumi:2', 'Lantern no Hibi', 2022, 9000)]
+  const lantern = [...shows, copyright('lantern_(series)', 90)]
+  expect(tag(lantern, 'lantern_(series)', 'wikidata:Q1')).toMatchObject({ works: ['work|bangumi:2'] })
+  expect(tag([...lantern, series('wikidata:Q1', ['bangumi:1'], 'Lantern')], 'lantern_(series)', 'wikidata:Q1')).toEqual(
+    { works: [], loose: [], joined: true },
+  )
+
+  const harbor = [game('bangumi:1', '港町', 1991, 90), copyright('harbor', 900, [], '港町')]
+  const sequel = game('bangumi:2', '港町夜話', 2004, 200)
+  const stranger = game('bangumi:2', '星歌', 2004, 200)
+  const item = series('wikidata:Q1', ['bangumi:2'], '港町シリーズ')
+  expect(tag([...harbor, sequel, item], 'harbor', 'wikidata:Q1')).toEqual({
+    works: [],
+    loose: ['work|bangumi:1'],
+    joined: true,
+  })
+  expect(tag([...harbor, stranger, item], 'harbor', 'wikidata:Q1')).toMatchObject({
+    works: ['work|bangumi:1'],
+    joined: false,
+  })
+
+  const wide = copyright('comet', 900)
+  const comet = [
+    game('bangumi:1', '彗星戦記', 1991, 90),
+    game('bangumi:2', '銀河映画', 2012, 200),
+    { ...wide, entry: { ...wide.entry, names: [...wide.entry.names, { text: '彗星宇宙', kind: 'synonym' as const }] } },
+    copyright('comet_wars', 90, ['comet'], '彗星戦記'),
+  ]
+  const joined = (name: string) =>
+    tag([...comet, series('wikidata:Q1', ['bangumi:2'], name)], 'comet', 'wikidata:Q1').joined
+  expect(joined('彗星宇宙')).toBe(false)
+  expect(joined('Comet')).toBe(true)
+})
+
+test('series of one name that share a work are one, and a series that is a tag goes by it', () => {
+  const works = ['bangumi:1', 'bangumi:2', 'bangumi:3', 'bangumi:4'] as const
+  const all = [
+    ...works.map((id, at) => game(id, `作品${at}`, 2000 + at, 10)),
+    copyright('harbor', 900),
+    series('wikidata:Q1', ['bangumi:1', 'bangumi:2'], '灯台'),
+    series('wikidata:Q2', ['bangumi:2', 'bangumi:3'], '灯台'),
+    series('wikidata:Q3', ['bangumi:4'], '灯台'),
+    series('wikidata:Q4', ['bangumi:3', 'bangumi:4'], 'Harbor'),
+  ]
+  const { union, graph } = link(all, false, counts())
+  const found = seriesOf(
+    all,
+    union,
+    graph,
+    (work) => union.find(work),
+    (root) => root.startsWith('work|bangumi:'),
+  )
+  expect(found.map(({ key, works, from }) => [key, works.length, from.map(({ entry }) => entry.id)])).toEqual([
+    ['wikidata-Q1', 3, ['wikidata:Q1', 'wikidata:Q2']],
+    ['wikidata-Q3', 1, ['wikidata:Q3']],
+    ['harbor', 2, ['wikidata:Q4']],
+  ])
+})
+
+test('a character of a franchise or a series is looked for in the works under it, and failing that as if it named none', () => {
+  const person = (source: string, id: Ref, text: string, works: Ref[], refs: Ref[] = []) =>
+    staged(source, { id, kind: 'character', names: [{ text, lang: 'ja', kind: 'main' }], works, refs, rank: 500 })
+  const all = [
+    game('bangumi:1', '港町異聞', 2002, 3000),
+    game('bangumi:2', '港町夜話', 2004, 2000),
+    game('bangumi:3', '星歌', 2010, 800),
+    copyright('harbor', 90000, [], '港町'),
+    copyright('harbor_1', 900, ['harbor'], '港町異聞'),
+    copyright('harbor_2', 800, ['harbor'], '港町夜話'),
+    staged('wikidata', { id: 'wikidata:Q1', kind: 'work', names: [], refs: ['danbooru:harbor'], parts: ['igdb:5'] }),
+    series('wikidata:Q2', ['bangumi:3'], '星々'),
+    person('bangumi', 'bangumi:10', '灯台守ミナト', ['bangumi:2']),
+    person('bangumi', 'bangumi:11', '星見カナタ', ['bangumi:3']),
+    person('wikidata', 'wikidata:Q3', '灯台守ミナト', ['wikidata:Q1']),
+    person('wikidata', 'wikidata:Q4', '灯台守ミナト', ['wikidata:Q2']),
+    person('wikidata', 'wikidata:Q5', '星見カナタ', ['wikidata:Q1'], ['danbooru:hoshimi_kanata']),
+    person('danbooru', 'danbooru:hoshimi_kanata', '星見カナタ', []),
+  ]
+  const { union, graph } = link(all, false, counts())
+  const at = (id: Ref) => union.anchorOf(node('character', id))
+  expect(at('wikidata:Q3')).toBe('character|bangumi:10')
+  expect(at('wikidata:Q4')).toBeUndefined()
+  expect(at('danbooru:hoshimi_kanata')).toBe('character|bangumi:11')
+  const meant = worksMeant(union, all, graph)
+  expect(meant('wikidata:Q1').sort()).toEqual(['work|bangumi:1', 'work|bangumi:2'])
+  expect(meant('wikidata:Q2')).toEqual(['work|bangumi:3'])
+  expect(meant('bangumi:2')).toEqual(['work|bangumi:2'])
+})
+
+test('a tag with a number is not of a title with another, a roman one counting only for a roman tag', () => {
+  expect(otherNumber('harbor_quest_3', ['ハーバークエスト2'])).toBe(true)
+  expect(otherNumber('harbor_quest_3', ['ハーバークエスト3', 'Harbor Quest 2+3'])).toBe(false)
+  expect(otherNumber('harbor_quest_3', ['ハーバークエスト', 'Harbor Quest 2D'])).toBe(false)
+  expect(otherNumber('harbor_saga_iii_(game)', ['ハーバーサーガV'])).toBe(true)
+  expect(otherNumber('harbor_saga_iii', ['ハーバーサーガII・III'])).toBe(false)
+  expect(otherNumber('harbor_quest_3', ['ハーバークエスト X'])).toBe(false)
+  expect(otherNumber('harbor_quest', ['ハーバークエスト2'])).toBe(false)
+})
+
+test('a work older than all of a narrower tag is a stranger to it, unless its title holds a name of the tag or goes on with it past the franchise', () => {
+  const above = ties([
+    ['harbor_night', 'harbor'],
+    ['harbor_(series)', 'harbor'],
+    ['harbor_undated', 'harbor'],
+  ])
+  const tags = [
+    copyright('harbor', 900, [], '港町物語'),
+    copyright('harbor_night', 90, ['harbor'], '港町物語 夜想曲', '夜想曲'),
+    copyright('harbor_(series)', 90, ['harbor']),
+    copyright('harbor_undated', 90, ['harbor']),
+  ]
+  const works: Record<string, { year: number | undefined; tags: string[]; title: string }> = {
+    night: { year: 2010, tags: ['harbor_night'], title: '劇場版 港町物語 夜想曲 前編' },
+    series: { year: 2010, tags: ['harbor_(series)'], title: '港町物語 全集' },
+    undated: { year: undefined, tags: ['harbor_undated'], title: '港町物語 画集' },
+    first: { year: 1999, tags: [], title: '港町物語' },
+    novel: { year: 2004, tags: [], title: '小説 夜想曲' },
+    sibling: { year: 2008, tags: [], title: '劇場版 港町物語 朝' },
+    later: { year: 2012, tags: [], title: '港町物語 朝' },
+  }
+  const strange = strangersIn(
+    tags,
+    new Map(Object.entries(works)),
+    (root) => works[root]?.tags ?? [],
+    (root) => [works[root]?.title ?? ''],
+    above,
+  )
+  expect(Object.keys(works).filter((root) => strange(root, 'harbor_night'))).toEqual(['first'])
+  expect(strange('first', 'harbor_(series)')).toBe(false)
+  expect(strange('first', 'harbor_undated')).toBe(false)
+  expect(strange('first', 'harbor')).toBe(false)
+})
+
+test('a work found only by the name of the franchise is not the narrower tag’s when it is older than what its own name finds or another tag’s', () => {
+  const named = (id: Ref, year: number, ...titles: string[]): Staged => {
+    const work = game(id, titles[0] ?? '', year, 100)
+    return { ...work, entry: { ...work.entry, names: titles.map((text) => ({ text, lang: 'ja', kind: 'official' })) } }
+  }
+  const all = [
+    named('bangumi:1', 1997, '港町物語'),
+    named('bangumi:2', 2019, '港町物語', '港町物語 旅立ち'),
+    named('bangumi:3', 2023, '港町物語', '港町物語 夜明け'),
+    named('bangumi:4', 2020, '港町物語'),
+    copyright('harbor', 9000, [], '港町物語シリーズ', '港町物語'),
+    copyright('harbor_departure', 900, ['harbor'], '港町物語 旅立ち', '港町物語'),
+    copyright('harbor_dawn', 800, ['harbor'], '港町物語 夜明け', '港町物語'),
+  ].map((s, at, list) => ({
+    ...s,
+    entry:
+      at < 4
+        ? { ...s.entry, related: list.slice(0, 4).flatMap((other) => (other === s ? [] : [other.entry.id])) }
+        : s.entry,
+  }))
+  const main = (s: Staged): Staged =>
+    s.entry.family ? { ...s, entry: { ...s.entry, names: s.entry.names.slice(0, 1) } } : s
+  const holding = (...more: Staged[]) => link([...all, ...more].map(main), false, counts()).graph.families
+  const families = holding()
+  expect(families.get('danbooru:harbor_departure')?.works).toEqual(['work|bangumi:2', 'work|bangumi:4'])
+  expect(families.get('danbooru:harbor_dawn')?.works).toEqual(['work|bangumi:3'])
+
+  const item = staged('wikidata', {
+    id: 'wikidata:Q1',
+    kind: 'work',
+    names: [],
+    refs: ['danbooru:harbor_tv', 'bangumi:4'],
+  })
+  const known = holding(copyright('harbor_tv', 700, ['harbor'], '港町物語'), item)
+  expect(known.get('danbooru:harbor_departure')?.works).toEqual(['work|bangumi:2'])
+
+  const classic = named('bangumi:5', 1996, 'Harbor')
+  const film = named('bangumi:6', 1998, 'Harbor', '港の秘宝')
+  const both = [classic, { ...film, entry: { ...film.entry, related: ['bangumi:5' as Ref] } }]
+  const tagged = (tag: string) =>
+    holding(...both, copyright(tag, 600, ['harbor'], '港の秘宝', 'harbor'))
+      .get(`danbooru:${tag}`)
+      ?.works.sort()
+  expect(tagged('harbor_(classic)')).toEqual(['work|bangumi:5', 'work|bangumi:6'])
+  expect(tagged('harbor_(1998)')).toEqual(['work|bangumi:6'])
 })
 
 test('no ties, in any order, put a tag above itself', () => {
