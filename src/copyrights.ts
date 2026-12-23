@@ -14,6 +14,8 @@ const OWNED = 0.8
 
 const MAJOR = 0.5
 
+const LEAST_HOME = 0.25
+
 const CONTAINED = 0.98
 
 const CONFIDENCE = 1.96
@@ -110,14 +112,20 @@ export function surely(count: number, posts: number, share: number): boolean {
   return low >= share
 }
 
+export function drawnAlso(drawn: Drawn, share: number): string[] {
+  return drawn.works.flatMap(([tag, count]) => (surely(count, drawn.posts, share) ? [tag] : []))
+}
+
 export function majorsOf(drawn: Drawn): string[] {
-  return drawn.works.flatMap(([tag, count]) => (surely(count, drawn.posts, MAJOR) ? [tag] : []))
+  return drawnAlso(drawn, MAJOR)
 }
 
 export function closestWork(drawn: Drawn, sizes: ReadonlyMap<string, number>): string | undefined {
   if (majorsOf(drawn).length === 0) return undefined
   const cosine = (tag: string, count: number) => count / Math.sqrt(drawn.posts * Math.max(sizes.get(tag) ?? 0, count))
-  return [...drawn.works].sort(([a, x], [b, y]) => cosine(b, y) - cosine(a, x) || (a < b ? -1 : a > b ? 1 : 0))[0]?.[0]
+  return drawn.works
+    .filter(([, count]) => count >= LEAST_HOME * drawn.posts)
+    .sort(([a, x], [b, y]) => cosine(b, y) - cosine(a, x) || (a < b ? -1 : a > b ? 1 : 0))[0]?.[0]
 }
 
 export function ownersOf(drawn: Drawn, home?: string): string[] {

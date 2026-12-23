@@ -1,11 +1,13 @@
 import { Database } from 'bun:sqlite'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { calledAlone } from './alone.ts'
 import {
   type Copyrights,
   closestWork,
   type Drawn,
   drawnOf,
+  majorsOf,
   ownersOf,
   readCopyrights,
   renamed,
@@ -170,6 +172,18 @@ function resolveEntities(
     }
     entity.members.push(s)
   }
+  for (const root of graph.alone.keys()) {
+    const entity = entities.get(root)
+    if (!entity) continue
+    entity.members = entity.members.flatMap((m) => {
+      if (`c/${m.entry.id}` !== entity.id) return [m]
+      const { own, rest } = calledAlone(m.entry.names)
+      return [
+        { ...m, entry: { ...m.entry, names: own } },
+        { ...m, form: true, entry: { ...m.entry, names: rest } },
+      ]
+    })
+  }
   return { union, graph, entities, dropped }
 }
 
@@ -277,6 +291,8 @@ function attachEntries(
       }
     }
   }
+  for (const [root, tags] of graph.alone)
+    for (const tag of tags) for (const work of worksUnder(graph, `${TAG}${tag}`)) remember(characterWorks, root, work)
   const family = (root: string) => {
     const out = new Set([root])
     let frontier = [root]
@@ -820,10 +836,15 @@ function homesOf(
     }
     const line = [tag, ...outward(broader, tag)]
     const best = Math.min(...line.map(tierIn))
-    const others = (drawn ? ownersOf(drawn, tag) : []).filter((at) => !line.includes(at))
-    const spots = [...line, ...others].map((at) => {
+    const mostly = drawn ? majorsOf(drawn) : []
+    const shares = new Map(drawn?.works)
+    const hereIn = (at: string) =>
+      drawn && mostly.includes(at) ? ((count ?? 0) * (shares.get(at) ?? 0)) / drawn.posts : 0
+    const homes = new Set([...line, ...(drawn ? ownersOf(drawn, tag) : [])])
+    const spots = [...homes.union(new Set(mostly))].map((at) => {
       const own = tierIn(at)
-      return { tag: at, own, line: line.includes(at) ? best : own, posts: count ?? 0 }
+      const guest = !homes.has(at)
+      return { tag: at, own, line: line.includes(at) ? best : own, posts: count ?? 0, here: hereIn(at), guest }
     })
     seated.push({ id, posts: count, spots })
   }
@@ -861,14 +882,14 @@ function langIn(lang: string | null, text: string): string | null {
 export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<string>>): Row[] {
   const rows: Row[] = []
   const seen = new Set<string>()
-  const push = (name: Name, source: string, qual: string | null, unlikely = false) => {
+  const push = (name: Name, source: string, qual: string | null, unlikely?: boolean) => {
     const text = name.text.normalize('NFC').trim()
     if (!text || ADDRESS.test(text)) return
     const lang = langIn(name.lang ?? null, text)
     const key = `${text}\u0000${lang ?? ''}\u0000${name.kind}`
     if (seen.has(key)) return
     seen.add(key)
-    const variant = unlikely || (qual !== null && !titles.has(titleKey(qual)))
+    const variant = unlikely === true || (qual !== null && !titles.has(titleKey(qual)))
     rows.push({ entity: entity.id, text, flat: flat(text), lang, kind: name.kind, source, qual, variant, support: 0 })
   }
   const called = new Set(
@@ -885,10 +906,10 @@ export function namesOf(entity: Entity, layer: Layer, titles: Map<string, Set<st
       const japaneseName = name.lang === undefined || langIn(name.lang, name.text) === 'ja'
       if ((name.kind === 'reading' || japaneseName) && isKana(name.text)) {
         for (const form of hangulForms(name.text)) {
-          push({ text: form.text, lang: 'ko', kind: 'generated' }, m.source, null, !form.preferred)
+          push({ text: form.text, lang: 'ko', kind: 'generated' }, m.source, null, !form.preferred || m.form)
         }
         const romaji = kanaToRomaji(name.text)
-        if (romaji) push({ text: romaji, lang: 'ja-Latn', kind: 'generated' }, m.source, null)
+        if (romaji) push({ text: romaji, lang: 'ja-Latn', kind: 'generated' }, m.source, null, m.form)
       }
     }
   }
@@ -1264,6 +1285,18 @@ export async function build(): Promise<void> {
     (work) => resolve('work', work),
     adultWorks,
   )
+  const adultHomes = adultTagsOf(
+    [...entities].flatMap(([root, entity]) =>
+      entity.kind === 'work' && entity.members.some(own)
+        ? [[entity.id, [...tagsOf(root, entity, union).keys(), ...(lines.get(root) ?? [])]] as const]
+        : [],
+    ),
+    adultWorks,
+  )
+  for (const root of graph.alone.keys()) {
+    const { id = '' } = entities.get(root) ?? {}
+    if (adultHomes.has(homes.get(id)?.tag ?? '')) adultCharacters.add(id)
+  }
   const outs: Out[] = []
   for (const layer of LAYERS) {
     const path = join(DIST, `${layer}.sqlite`)
@@ -1275,7 +1308,8 @@ export async function build(): Promise<void> {
   }
   const write = (out: Out, root: string, entity: Entity, rows: Row[], prefs: ReadonlyMap<Row, number>) => {
     const { layer, insert } = out
-    const peak = entity.members.some(own) ? undefined : peaks.get(keyOf(entity.id.slice('w/'.length)))
+    const alone = graph.alone.has(root)
+    const peak = alone || entity.members.some(own) ? undefined : peaks.get(keyOf(entity.id.slice('w/'.length)))
     if (entity.layer === layer) {
       const spine = entity.members.find(own)?.entry
       const dated = entity.members.find((m) => m.entry.year)?.entry.year ?? Number.POSITIVE_INFINITY
@@ -1309,7 +1343,7 @@ export async function build(): Promise<void> {
       for (const ref of m.entry.refs ?? []) {
         if (union.find(node(entity.kind, ref)) === root && !refs.has(ref)) refs.set(ref, null)
       }
-      if (!own(m)) continue
+      if (!own(m) && !alone) continue
       if (m.popularity > 0) best = Math.max(best, m.popularity)
       for (const work of m.entry.works ?? []) {
         const id = resolve('work', work)

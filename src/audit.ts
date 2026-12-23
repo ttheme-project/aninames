@@ -130,9 +130,20 @@ export async function brokenRules(dir: string): Promise<string[]> {
   )
   check(
     'characters are adult or not against their works',
-    `SELECT count(*) AS n FROM main.entities e WHERE e.kind = 'character'
+    `SELECT count(*) AS n FROM main.entities e WHERE e.kind = 'character' AND e.id NOT GLOB 'c/danbooru:*'
      AND (e.id IN (SELECT entity FROM main.adults)) <> (EXISTS (SELECT 1 FROM main.works w WHERE w.character = e.id)
        AND NOT EXISTS (SELECT 1 FROM main.works w WHERE w.character = e.id AND w.work NOT IN (SELECT entity FROM main.adults)))`,
+  )
+  check(
+    'characters Bangumi lacks are adult or not against the works of their home',
+    `WITH under AS (
+       SELECT h.entity AS id, r.entity AS work FROM main.homes h JOIN main.refs r ON r.ref = 'danbooru:' || h.tag
+       WHERE h.entity GLOB 'c/danbooru:*' AND r.entity GLOB 'w/bangumi:*'
+       UNION SELECT h.entity, l.entity FROM main.homes h JOIN main.lineage l ON l.tag = h.tag
+       WHERE h.entity GLOB 'c/danbooru:*' AND l.entity GLOB 'w/bangumi:*'),
+     grown AS (SELECT id FROM under GROUP BY id HAVING min(work IN (SELECT entity FROM main.adults)) = 1)
+     SELECT count(*) AS n FROM main.entities e WHERE e.id GLOB 'c/danbooru:*'
+     AND (e.id IN (SELECT entity FROM main.adults)) <> (e.id IN (SELECT id FROM grown))`,
   )
   check(
     'ties between works run one way',

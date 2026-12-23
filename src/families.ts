@@ -67,6 +67,7 @@ export interface WorkGraph {
   above: Ties
   below: Ties
   forms: Ties
+  alone: Map<string, string[]>
 }
 
 export function titleName(text: string): string {
@@ -327,6 +328,7 @@ export function workGraph(
     above,
     below,
     forms,
+    alone: new Map(),
   }
 }
 

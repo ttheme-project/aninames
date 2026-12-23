@@ -14,6 +14,8 @@ const LEAST_LEADS = 6
 
 const KNOWN = 0.02
 
+export const WELL_DRAWN = 1000
+
 export interface Appearance {
   weight: number
   tags: ReadonlyMap<string, number>
@@ -94,19 +96,28 @@ export interface Spot {
   own: number
   line: number
   posts: number
+  here?: number
+  guest?: boolean
 }
 
 export function settledTiers(spots: readonly Spot[]): (spot: Spot) => number {
   const most = new Map<string, number>()
   for (const { tag, posts } of spots) most.set(tag, Math.max(most.get(tag) ?? 0, posts))
-  const best = ({ tag, own, line, posts }: Spot) => (posts >= KNOWN * (most.get(tag) ?? 0) ? Math.min(own, line) : own)
+  const best = ({ tag, own, line, posts, here = 0 }: Spot) => {
+    if (here >= WELL_DRAWN) return 0
+    return posts >= KNOWN * (most.get(tag) ?? 0) ? Math.min(own, line) : own
+  }
   const led = (tierIn: (spot: Spot) => number) => {
     const counts = new Map<string, number>()
     for (const spot of spots) if (tierIn(spot) === 0) counts.set(spot.tag, (counts.get(spot.tag) ?? 0) + 1)
     return (tag: string) => counts.get(tag) ?? 0
   }
-  const [alone, together] = [led(({ own }) => own), led(best)]
-  return (spot) => (alone(spot.tag) > 0 || together(spot.tag) >= LEAST_LEADS ? best(spot) : spot.own)
+  const alone = led(({ own, guest }) => (guest ? 1 : own))
+  const together = led(best)
+  return (spot) => {
+    if (alone(spot.tag) > 0 || together(spot.tag) >= LEAST_LEADS) return best(spot)
+    return spot.guest ? Math.max(1, spot.own) : spot.own
+  }
 }
 
 export function learnedOf(votes: ReadonlyMap<string, ReadonlyMap<string, number>>): Map<string, string> {

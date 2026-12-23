@@ -31,6 +31,13 @@ test('a franchise with no narrower work is the closest one, however large', () =
     'starfall_franchise',
   )
   expect(closestWork(drawn(0), new Map())).toBeUndefined()
+  const singer = (song: number) => drawn(1000, ['tide_voices', 1000], ['lantern_song', song])
+  const heard = new Map([
+    ['tide_voices', 90000],
+    ['lantern_song', 260],
+  ])
+  expect(closestWork(singer(250), heard)).toBe('lantern_song')
+  expect(closestWork(singer(249), heard)).toBe('tide_voices')
 })
 
 test('a few posts that are mostly another work do not place a character', () => {

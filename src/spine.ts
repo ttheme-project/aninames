@@ -1,5 +1,6 @@
+import { LEAST_POSTS, type Person, seatOf, spellingsOf } from './alone.ts'
 import type { Staged } from './build.ts'
-import { apart, type Copyrights, type Drawn, majorsOf, NO_COPYRIGHTS, ownersOf } from './copyrights.ts'
+import { apart, type Copyrights, type Drawn, drawnAlso, majorsOf, NO_COPYRIGHTS, ownersOf } from './copyrights.ts'
 import {
   attachByTitleStart,
   closure,
@@ -16,7 +17,7 @@ import {
 } from './families.ts'
 import { namedAlike, tiesOf } from './graph.ts'
 import { foldHan } from './han.ts'
-import { outward } from './lineage.ts'
+import { byText, outward } from './lineage.ts'
 import type { Entry, Kind, Name } from './model.ts'
 import { flat, foldLatin, hasKanji, japanese, latinKey, open, qualifiers, titleKey } from './text.ts'
 import { node, Union } from './union.ts'
@@ -46,6 +47,8 @@ const KIN_LEVEL = 2
 const FULL: ReadonlySet<number> = new Set([2, 4])
 
 const LATIN_TITLE = 4
+
+const ALSO_DRAWN = 0.1
 
 const PART_WORKS = 40
 
@@ -708,7 +711,95 @@ function attachCharacters(
     const all = [...tags.map(reachOf), ...sets].filter((set) => set.size > 0)
     if (target === null && all.length > 0) place(root, found, partly(found, all))
   }
+  const ranksOf = new Map<string, number>()
+  const tagged = new Set<string>()
+  const spelled = new Map<string, Set<string>>()
+  const spell = (root: string, names: readonly Name[]) =>
+    spelled.set(root, spellingsOf(names).union(spelled.get(root) ?? new Set()))
+  for (const { source, entry } of staged) {
+    if (entry.kind !== 'character' || entry.attach) continue
+    const root = union.find(node('character', entry.id))
+    if (source === 'danbooru') {
+      ranksOf.set(entry.id.slice(DANBOORU.length), entry.rank ?? 0)
+      if (union.anchored(root)) tagged.add(root)
+    }
+    if (source === 'danbooru' || source === BANGUMI) spell(root, entry.names)
+  }
+  const wideOf = (tags: readonly string[]) =>
+    [...tags, ...outward(graph.above, ...tags)].reduce((all, tag) => all.union(reachOf(tag)), new Set<string>())
+  const recorded = new Set(
+    staged.flatMap(({ source, entry }) =>
+      source === 'authority' && entry.kind === 'character' ? (entry.refs ?? []) : [],
+    ),
+  )
+  const casts = new Map<string, Person[]>()
+  const castIn = (tags: readonly string[]) => {
+    const key = tags.join(' ')
+    const known = casts.get(key)
+    if (known) return known
+    const roots = new Set([...wideOf(tags)].flatMap((work) => [...(people.get(work) ?? [])]))
+    const cast = [...roots].map((root) => ({
+      root,
+      spelled: spelled.get(root) ?? new Set<string>(),
+      get tagged() {
+        return tagged.has(root)
+      },
+    }))
+    casts.set(key, cast)
+    return cast
+  }
+  const isKnown = (tag: string) => outward(graph.forms, tag).length > 0 || recorded.has(`${DANBOORU}${tag}`)
+  let spared = 0
+  for (const [root, found] of inOrder) {
+    const tags = majors(found)
+    if (union.anchored(root) || found.posts < LEAST_POSTS || tags.length === 0 || found.tags.some(isKnown)) continue
+    const also = [...new Set(found.copyrights.flatMap((drawn) => drawnAlso(drawn, ALSO_DRAWN)))]
+    const full = new Map([...found.keys].filter(([, level]) => FULL.has(level)))
+    const elsewhere = pick({ ...found, keys: full }, true, inAny(also.map(reachOf)))
+    if (elsewhere) place(root, found, elsewhere)
+    if (union.anchored(root)) {
+      tagged.add(union.find(root))
+      continue
+    }
+    const seat = seatOf(spelled.get(root) ?? new Set(), castIn(tags))
+    if (seat === 'unsure') spared++
+    else if (seat !== 'alone') {
+      place(root, found, seat.of)
+      tagged.add(seat.of)
+    } else {
+      const [tag = ''] = found.tags.toSorted((a, b) => (ranksOf.get(b) ?? 0) - (ranksOf.get(a) ?? 0) || byText(a, b))
+      union.settle(node('character', `${DANBOORU}${tag}`))
+      hold(root, found.copyrights)
+      graph.alone.set(root, tags)
+    }
+  }
+  const lone = new Map<string, Set<string>>()
+  for (const root of graph.alone.keys())
+    for (const key of pending.get(root)?.keys.keys() ?? []) remember(lone, key, root)
+  const under = new Map([...graph.alone].map(([root, tags]) => [root, wideOf(tags)] as const))
+  for (const [root, found] of inOrder) {
+    if (union.anchored(root)) continue
+    const ups = found.tags.flatMap((tag) => [...outward(graph.forms, tag), ...guessed(tag, majors(found))])
+    if (ups.some((tag) => graph.alone.has(union.find(node('character', `${DANBOORU}${tag}`))))) {
+      const tags = majors(found)
+      place(root, found, formOf(found, tags) ?? inherited(found, tags))
+      continue
+    }
+    if (found.drawn) continue
+    const works = found.scope.union(found.wide)
+    const named = new Set(
+      [...found.keys].flatMap(([key, level]) =>
+        [...(lone.get(key) ?? [])].filter((at) =>
+          works.size > 0 ? !works.isDisjointFrom(under.get(at) ?? new Set()) : FULL.has(level),
+        ),
+      ),
+    )
+    if (named.size === 1) place(root, found, [...named][0])
+  }
   headsOf(union, graph, learned, staged)
+  console.log(
+    `build: ${graph.alone.size} characters Bangumi lacks are entities of their own, ${spared} left out as someone there may be them`,
+  )
   console.log(`build: kept ${separate} tags off a character whose other tags are drawn in other works`)
   return attached
 }

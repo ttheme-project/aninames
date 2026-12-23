@@ -528,6 +528,15 @@ test('a known lead of one tag in a line leads the others too, except where that 
   expect(led.map(tier)).toEqual([0, 0, 2])
 })
 
+test('who is drawn a thousand times in a series leads it with no role in a work of it, unless that would leave fewer than six', () => {
+  const singers = [0, 900, 1000, 6000].map((here) => ({ tag: 'harbor_voices', own: 2, line: 2, posts: here, here }))
+  const star = { tag: 'harbor_voices', own: 0, line: 0, posts: 90000, here: 90000 }
+  expect([star, ...singers].map(settledTiers([star, ...singers]))).toEqual([0, 2, 2, 0, 0])
+  expect(singers.map(settledTiers(singers))).toEqual([2, 2, 2, 2])
+  const guest = { tag: 'quay', own: 0, line: 0, posts: 90000, guest: true }
+  expect(settledTiers([guest])(guest)).toBe(1)
+})
+
 test('a crossover of two series passes neither to the other, and one inside a series passes', () => {
   const names = linked([])
   for (const [work, title] of [

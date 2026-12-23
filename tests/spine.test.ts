@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
+import { calledAlone, seatOf, spellingsOf } from '../src/alone.ts'
 import type { Staged } from '../src/build.ts'
+import { NO_COPYRIGHTS } from '../src/copyrights.ts'
 import type { Entry, Ref } from '../src/model.ts'
 import { characterKey, link, nestedIn } from '../src/spine.ts'
 import { node } from '../src/union.ts'
@@ -23,7 +25,7 @@ const staged = (source: string, entry: Entry): Staged => ({
   popularity: 0,
 })
 
-test('only Bangumi makes entities; others join one by an id, a title or a name no other Bangumi entry in reach has', () => {
+test('what Bangumi lacks makes no entity unless it is a franchise or a well drawn character; others join one by an id, a title or a name no other Bangumi entry in reach has', () => {
   const { union } = link([
     staged('bangumi', {
       id: 'bangumi:247',
@@ -154,4 +156,122 @@ test('a series no catalog names joins what stands for the tag of its name that h
   expect(union.anchorOf(node('work', 'wikidata:Q1198152'))).toBe('work|bangumi:370')
   expect(union.anchorOf(node('work', 'wikidata:Q2'))).toBeUndefined()
   expect(union.anchorOf(node('work', 'wikidata:Q3'))).toBeUndefined()
+})
+
+test('a character joins the one of the cast spelled the same, stands alone when nobody is like it, and neither when unsure', () => {
+  const called = (...texts: string[]) => spellingsOf(texts.map((text) => ({ text, kind: 'synonym' })))
+  const person = (root: string, tagged: boolean, ...texts: string[]) => ({ root, tagged, spelled: called(...texts) })
+  const w = called('w (tide)')
+  expect(seatOf(w, [person('1', false, 'W'), person('2', false, 'Wren')])).toEqual({ of: '1' })
+  expect(seatOf(w, [person('1', true, 'W')])).toBe('unsure')
+  expect(seatOf(w, [person('1', false, 'W'), person('2', false, 'W（影）')])).toBe('unsure')
+  expect(seatOf(called('captain harbor'), [person('1', false, 'Nell Pike / Captain Harbor')])).toBe('unsure')
+  expect(seatOf(called('captain harbor'), [person('1', true, 'Nell Pike / Captain Harbor')])).toBe('alone')
+  expect(seatOf(called('港野ナギ'), [person('1', false, '港'), person('2', false, 'ナ')])).toBe('alone')
+})
+
+test('a well drawn character Bangumi lacks is one of its own, which its costumes and what other sources call it join', () => {
+  const drawn = (posts: number, ...works: [string, number][]) => ({ posts, works })
+  const copyrights = {
+    ...NO_COPYRIGHTS,
+    characters: new Map([
+      ['harbor_nagi', drawn(400, ['tide_voices', 400])],
+      ['harbor_nagi_(winter)', drawn(120, ['tide_voices', 120])],
+      ['quill_(tide)', drawn(40, ['tide_voices', 40])],
+      ['lantern_mio', drawn(300, ['tide_voices', 280])],
+    ]),
+  }
+  const { union, graph } = link(
+    [
+      staged('bangumi', {
+        id: 'bangumi:1',
+        kind: 'work',
+        names: [{ text: 'Tide Voices', kind: 'official' }],
+        type: 'GAME',
+      }),
+      staged('bangumi', {
+        id: 'bangumi:2',
+        kind: 'character',
+        names: [{ text: '灯野ミオ', kind: 'official' }],
+        works: ['bangumi:1'],
+      }),
+      staged('danbooru', {
+        id: 'danbooru:tide_voices',
+        kind: 'work',
+        attach: true,
+        family: true,
+        names: [{ text: 'tide voices', kind: 'main' }],
+        link: ['Tide Voices'],
+      }),
+      staged('danbooru', {
+        id: 'danbooru:harbor_nagi',
+        kind: 'character',
+        rank: 500,
+        names: [
+          { text: 'harbor nagi', kind: 'main' },
+          { text: '港野ナギ', lang: 'ja', kind: 'synonym' },
+        ],
+      }),
+      staged('danbooru', {
+        id: 'danbooru:harbor_nagi_(winter)',
+        kind: 'character',
+        rank: 150,
+        within: ['danbooru:harbor_nagi'],
+        names: [{ text: 'harbor nagi (winter)', kind: 'main' }],
+      }),
+      staged('danbooru', {
+        id: 'danbooru:quill_(tide)',
+        kind: 'character',
+        rank: 60,
+        names: [{ text: 'quill (tide)', kind: 'main' }],
+      }),
+      staged('danbooru', {
+        id: 'danbooru:lantern_mio',
+        kind: 'character',
+        rank: 300,
+        names: [
+          { text: 'lantern mio', kind: 'main' },
+          { text: '灯野ミオ', lang: 'ja', kind: 'synonym' },
+        ],
+      }),
+      staged('wikidata', {
+        id: 'wikidata:Q1',
+        kind: 'character',
+        names: [
+          { text: '港野ナギ', lang: 'ja', kind: 'official' },
+          { text: '미나토노 나기', lang: 'ko', kind: 'official' },
+        ],
+        works: ['bangumi:1'],
+      }),
+    ],
+    false,
+    copyrights,
+  )
+  const at = (id: Ref) => union.anchorOf(node('character', id))
+  const nagi = node('character', 'danbooru:harbor_nagi')
+  expect(at('danbooru:harbor_nagi')).toBe(nagi)
+  expect(at('danbooru:harbor_nagi_(winter)')).toBe(nagi)
+  expect(at('wikidata:Q1')).toBe(nagi)
+  expect(at('danbooru:quill_(tide)')).toBeUndefined()
+  expect(at('danbooru:lantern_mio')).toBe(node('character', 'bangumi:2'))
+  expect([...graph.alone.values()]).toEqual([['tide_voices']])
+})
+
+test('a character of its own goes by its tag and the first name of each language that is no line of a fan, the rest only finding it', () => {
+  const said = (text: string, lang?: string) => ({ text, kind: 'synonym' as const, ...(lang ? { lang } : {}) })
+  const { own, rest } = calledAlone([
+    { text: "tide-runner nell o'pike (harbor)", kind: 'main' },
+    said('ネルあーと', 'ja'),
+    said('港の皆もネルの絵をたくさん描く', 'ja'),
+    said('港野ネル(港の声)', 'ja'),
+    said('ねるる', 'ja'),
+    said('넬', 'ko'),
+  ])
+  expect(own.slice(1)).toEqual([
+    { text: "Tide-Runner Nell O'pike", lang: 'en', kind: 'official' },
+    { text: '港野ネル', lang: 'ja', kind: 'official' },
+    { text: '넬', lang: 'ko', kind: 'official' },
+  ])
+  expect(rest).toHaveLength(5)
+  expect(rest.some((name) => 'lang' in name)).toBe(false)
 })

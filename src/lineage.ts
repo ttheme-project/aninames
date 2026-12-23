@@ -20,7 +20,7 @@ export function refOfKey(key: string): string {
   return key.startsWith(`${SERIES}-Q`) ? key.replace('-', ':') : `${TAG}${key}`
 }
 
-const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+export const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 export function nearestFirst(tags: Iterable<string>, ties: Ties): string[] {
   const below = new Map([...tags].map((tag) => [tag, 0]))

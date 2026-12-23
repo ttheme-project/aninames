@@ -1,6 +1,6 @@
 # Roadmap
 
-What to improve next, each with what was seen or measured when it came up (2026-11-02, UTC). Since 2026-11-01 Bangumi is the spine: only its works and characters are entities and only its data gives structure; every other source attaches names, ids and tags. The first group fixes what a consumer shows; the rest guard against regressions and cost. Effort is a rough guess: small, medium or large.
+What to improve next, each with what was seen or measured when it came up (2026-11-02, UTC). Since 2026-11-01 Bangumi is the spine: its works and characters are the entities, but for franchises and the well drawn characters it lacks (2026-12-23), and only its data gives structure; every other source attaches names, ids and tags. The first group fixes what a consumer shows; the rest guard against regressions and cost. Effort is a rough guess: small, medium or large.
 
 ## What a consumer shows
 
@@ -113,6 +113,16 @@ The host counts them too. GitHub Pages answered 429 after some 6,000 requests fr
 A table of each tag's works in the tag's order, with what a list shows (a name per language, year, medium, narrower tag), would put a series into a few files side by side. That adds a table, not a format.
 
 - Effort: medium.
+
+### 14. What the casts leave out
+
+Since 2026-12-23 a well drawn character Bangumi lacks is an entity of its own, and one drawn a thousand times leads its series (README, Casts). Seen and left:
+
+- **190 characters are left out since someone in the series may be them.** By eye about half are: Iron Man is Bangumi's トニー・スターク, whom another tag has, and `captain_america` its Steven Rogers. The rest are namesakes, such as `zero_(mega_man)` beside the ゼロ of Mega Man Zero. A person can say which in `authority/works/`.
+- **A tag made after 2025-10-05 has no counts**, since the public copy of Danbooru's posts ends there, so its character is neither settled nor a lead by what is drawn.
+- **A character of its own seldom has a Korean name or a picture.** Danbooru's wiki lists Korean names for few, and pictures come from Bangumi or AniList by id. Korean Wikipedia's 카아이 유키 has no link its Japanese name can be read from.
+- **A thousand posts is one bar for every series.** It suits the large ones; one whose best is drawn 900 times gains nothing by it and keeps the leads its story gives.
+- Effort: small each.
 
 ## Order
 
