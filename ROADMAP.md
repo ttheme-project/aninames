@@ -104,6 +104,16 @@ Since 2026-12-23 a franchise is an entity of its own and every work under it say
 - The share of a tag's posts another tag is on comes from a public copy of Danbooru's posts that ends on 2025-10-05, so a tag made since is under another only when Danbooru says so or its qualifier does.
 - Effort: makers medium, since they need a field of their own from source to client; the rest small each.
 
+### 13. What the page of a whole series reads
+
+Entities are numbered in the order of their ids, which is how `lookup` finds one, so a series' works lie all over the `entity` files and a page that lists the series reads about a file for each. On 2026-12-23 ttheme's page of `gundam` (369 works and 400 of its cast) asks for 801 files, `pokemon` 630, `final_fantasy` 386 and `marvel` 363. With the data before, which knew one to 62 works of each, they asked for 303, 377, 159 and 71. At 40 ms a file and sixteen at once the page of `gundam` takes 2.3 s. Few visitors wait for it, since ttheme keeps a drawn page for a week.
+
+The host counts them too. GitHub Pages answered 429 after some 6,000 requests from one address within six minutes and went on refusing for about six more. A build of ttheme's site reads 2,775 files on new data, and none on data it has read before, since it keeps them.
+
+A table of each tag's works in the tag's order, with what a list shows (a name per language, year, medium, narrower tag), would put a series into a few files side by side. That adds a table, not a format.
+
+- Effort: medium.
+
 ## Order
 
 As a consumer needs them.
