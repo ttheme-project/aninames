@@ -42,7 +42,7 @@ export type GameGenre = 'rhythm' | 'adventure' | 'other'
 
 export type Genre = 'rhythm' | 'vn'
 
-export type Nature = 'group' | 'software' | 'organization' | 'term'
+export type Nature = 'group' | 'software' | 'organization' | 'term' | 'franchise'
 
 export interface Name {
   text: string
@@ -64,6 +64,7 @@ export interface Entry {
   related?: Ref[]
   near?: Ref[]
   link?: string[]
+  labels?: string[]
   rank?: number
   adult?: boolean
   type?: string

@@ -29,12 +29,13 @@ export interface AuthorityWork {
   name: string
   native?: string
   danbooru?: string
+  works?: number[]
   lead?: string
   art?: AuthorityArt
   characters: AuthorityCharacter[]
 }
 
-const WORK_KEYS = new Set(['name', 'native', 'danbooru', 'lead', 'art', 'character'])
+const WORK_KEYS = new Set(['name', 'native', 'danbooru', 'works', 'lead', 'art', 'character'])
 
 const ART_KEYS = new Set(['tmdb', 'anilist', 'steam', 'igdb', 'bangumi', 'picture'])
 
@@ -141,11 +142,13 @@ export function readWork(file: string, source: string): AuthorityWork {
   const list = doc.character === undefined ? [] : doc.character
   if (!Array.isArray(list)) throw new Error(`aninames: ${file}: character must be [[character]] tables`)
   const art = doc.art === undefined ? undefined : artOf(file, doc.art)
+  if (doc.works !== undefined && !Array.isArray(doc.works)) throw new Error(`aninames: ${file}: works must be a list`)
   return {
     id,
     name: textOf(file, 'name', doc.name),
     ...(doc.native === undefined ? {} : { native: textOf(file, 'native', doc.native) }),
     ...(doc.danbooru === undefined ? {} : { danbooru: matching(file, 'danbooru', doc.danbooru, TAG) }),
+    ...(doc.works === undefined ? {} : { works: doc.works.map((id, at) => numberOf(file, `works[${at}]`, id)) }),
     ...(doc.lead === undefined ? {} : { lead: textOf(file, 'lead', doc.lead) }),
     ...(art ? { art } : {}),
     characters: list.map((raw, at) => characterOf(file, at, raw)),
@@ -178,6 +181,7 @@ export function authorityProblems(works: readonly AuthorityWork[]): string[] {
   }
   for (const work of works) {
     hold(work.danbooru, work.id)
+    if (work.works && !work.danbooru) problems.push(`${work.id}: works needs a danbooru tag to go under`)
     const cast = new Set<string>()
     for (const character of work.characters) {
       const subject = `${work.id}/${character.id}`

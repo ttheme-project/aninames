@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { APART, CHARACTERS, type Golden, SAME, TITLES, TYPOS } from '../tests/golden.ts'
+import { refOfKey } from './lineage.ts'
 import type { Layer, Ref } from './model.ts'
 import { Index } from './search.ts'
 
@@ -127,6 +128,35 @@ async function homes(index: Index): Promise<void> {
   if (process.env.ANINAMES_MISSES) for (const miss of misses) console.log(`    ✗ ${miss}`)
 }
 
+const WHOLE = new Set(['exact', 'latin', 'family(exact)', 'family(latin)'])
+
+export async function lineages(index: Index): Promise<{ total: number; misses: string[] }> {
+  const text = await Bun.file(join(import.meta.dirname, '..', 'tests', 'lineages.tsv')).text()
+  const misses: string[] = []
+  let total = 0
+  const expect = (what: string, ok: boolean) => {
+    total++
+    if (!ok) misses.push(what)
+  }
+  for (const line of text.split('\n').filter(Boolean)) {
+    const [tag = '', queries = '', within = '', without = ''] = line.split('\t')
+    const own = refOfKey(tag)
+    const holds = (id: string) => index.refs(id).includes(own)
+    const under = (id: string) => holds(id) || index.lineage(id).includes(tag)
+    const alone = holds(`w/${own}`)
+    for (const query of queries.split('|').filter(Boolean)) {
+      const [top] = index.search(query, { kind: 'work', limit: 1 })
+      const shown = top ? `${index.label(top.id)} [${top.id}] via ${top.how}` : '(nothing)'
+      const known = top && !alone && WHOLE.has(top.how) && under(top.id)
+      expect(`${query} → ${shown} (want ${tag})`, top !== undefined && (holds(top.id) || known === true))
+    }
+    const works = (ids: string) => ids.split(' ').flatMap((id) => (id ? [`w/bangumi:${id}`] : []))
+    for (const id of works(within)) expect(`${index.label(id)} is not under ${tag}`, under(id))
+    for (const id of works(without)) expect(`${index.label(id)} is under ${tag}`, !under(id))
+  }
+  return { total, misses }
+}
+
 export async function evaluate(dir: string, layers: Layer[]): Promise<number> {
   const index = new Index(dir, layers)
   console.log(`layers: ${index.layers.join(', ')}`)
@@ -135,6 +165,9 @@ export async function evaluate(dir: string, layers: Layer[]): Promise<number> {
   failed += pairs(index, SAME, true, 'one character') + pairs(index, APART, false, 'two characters')
   await ttheme(index)
   await homes(index)
+  const { total, misses } = await lineages(index)
+  console.log(`\nfranchises found by name and holding their works (not counted): ${total - misses.length}/${total}`)
+  if (process.env.ANINAMES_MISSES) for (const miss of misses) console.log(`    ✗ ${miss}`)
   index.close()
   return failed
 }

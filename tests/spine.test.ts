@@ -127,7 +127,7 @@ test('a name nests in a longer one of its script, by its words in Latin', () => 
   expect(nestedIn('ja|じゃんぬ', 'latin|jeanne')).toBe(false)
 })
 
-test('a series no catalog names joins the head of the narrowest family of its name holding all its parts, else stays out', () => {
+test('a series no catalog names joins what stands for the tag of its name that holds the most of its parts, else stays out', () => {
   const work = (id: Ref, text: string, extra: Partial<Entry> = {}) =>
     staged('bangumi', { id, kind: 'work', names: [{ text, lang: 'en', kind: 'synonym' }], type: 'GAME', ...extra })
   const family = (tag: string) =>
@@ -145,9 +145,10 @@ test('a series no catalog names joins the head of the narrowest family of its na
     work('bangumi:38303', 'Chibi Dragon', { related: ['bangumi:370'], year: 2016 }),
     work('bangumi:5', 'Groove Coaster', { year: 2011 }),
     family('taiko_no_tatsujin'),
+    family('taiko_no_tatsujin_(2016)'),
     family('groove_coaster'),
-    series('wikidata:Q1198152', 'Taiko no Tatsujin', ['bangumi:38303', 'wikidata:Q404']),
-    series('wikidata:Q2', 'Taiko no Tatsujin', ['bangumi:38303', 'bangumi:5']),
+    series('wikidata:Q1198152', 'Taiko no Tatsujin', ['bangumi:38303', 'bangumi:5', 'wikidata:Q404']),
+    series('wikidata:Q2', 'Taiko no Tatsujin', ['bangumi:5']),
     series('wikidata:Q3', 'Namco Arcade', ['bangumi:38303']),
   ])
   expect(union.anchorOf(node('work', 'wikidata:Q1198152'))).toBe('work|bangumi:370')

@@ -24,7 +24,7 @@ A tag with no qualifier still takes a one-word namesake anywhere in Bangumi when
 
 ### 5. One preferred name per language
 
-Each layer marks its best name per entity and language with its rank among every layer's best (`names.pref`); the client marks it `preferred` and labels by it. Of a hand-corrected table of ttheme's 41 names, 18 match. A two-word tag's words now beat other sources, which fixes most of them and gives `Yor Briar` over `Yor Forger`. "Case Closed" is the official English title of 名探偵コナン in both Wikidata and AniDB, and "Detective Conan" a synonym in both, so no rule that follows the sources picks it; a family head's `en` is that one work's (`The Hyrule Fantasy`), so ttheme titles a franchise from its tag.
+Each layer marks its best name per entity and language with its rank among every layer's best (`names.pref`); the client marks it `preferred` and labels by it. Of a hand-corrected table of ttheme's 41 names, 18 match. A two-word tag's words now beat other sources, which fixes most of them and gives `Yor Briar` over `Yor Forger`. "Case Closed" is the official English title of 名探偵コナン in both Wikidata and AniDB, and "Detective Conan" a synonym in both, so no rule that follows the sources picks it.
 
 - Effort: small to medium.
 
@@ -84,9 +84,23 @@ Measured on 2026-12-04 on the 11-03 stage:
 On 2026-12-11, 777 Korean Wikipedia articles were found whose Wikidata item had no catalog id while Bangumi had a work of that name, so the live site did not find them by their Korean title. After Wikidata was also asked for Korean-linked games, series and franchises, 570 of them are found. What is left:
 
 - 101 games whose item has a Japanese title while Bangumi holds the work under its English one (`StarCraft II: Wings of Liberty`, Medal of Honor), and 22 whose item has no Japanese title. Joining by a Latin title of two words or more, with the medium and year, would reach most of them. Latin titles are where wrong joins come from, so that needs the same check by hand.
-- 16 game series whose parts land in no family of their name, or in families with different heads.
 - About 60 Western cartoons, novels, webtoons and films (Happy Tree Friends, 곰돌이 푸, 닌자 거북이) whose items carry no catalog id and are not series.
 - Effort: small to medium.
+
+### 12. What the franchises leave out
+
+Since 2026-12-23 a franchise is an entity of its own and every work under it says so (README, Franchises). The same day the rules were held against families they were not made from: Shikimori's franchises of the 6,500 best known anime, VNDB's relations and Wikidata's series. What was seen and left:
+
+- **Makers are no lineage.** `type-moon`, `key_(company)`, `mihoyo` and `studio_ghibli` have a tag and no works, and 타입문 finds nothing. Danbooru dropped the implications, and a maker is not what a work is part of. Bangumi's infobox names the maker (開発: 20 works of TYPE-MOON, 19 of Key, 12 of miHoYo, 116 of AliceSoft), and so does VNDB; it would be a relation of its own beside `lineage`.
+- **No source says which works under `touhou` are its author's** and which are licensed or made by fans; Bangumi's 同人 is on both, since the games themselves are doujin. The same maker field says 上海アリス幻樂団 for 19 of the 175 and is empty for others of its games, so it would settle only some.
+- **Two franchises of one world are not tied.** `magic_kaito` and `meitantei_conan`, `burn_the_witch` and `bleach`, `ginga_tetsudou_999` and `harlock_saga` share a world and no tag. Bangumi relates works of 86 such pairs of tags; it would be a tie that carries nothing, unlike `lineage`. `project_sekai` is the same case with `vocaloid`: 17% of its posts carry that tag, and most of its cast is its own.
+- **277 franchises have no Korean name.** A work of the same title has one for 57 of them (소드 아트 온라인), and the search finds that work, whose page is the franchise's. The rest (프리티 시리즈) need a person.
+- A work with no tag, no related work, no franchise named by its title or its labels, and one character or none in its cast stays on its own until `works` in `authority/works/` says otherwise, as it does for `初音ミク -Project DIVA-` and seventeen more, six of them books and films of Vocaloid songs (千本桜): 8 of the 12 placed works labelled `Vocaloid` are under `vocaloid`, too few for the label to count. One character alone named the right franchise for 91.5% of 284 works, against 99.0% for two or more. A title that starts with the name of one of its cast named it for all of 208 works that have a tag, but only for about four in five of 94 that have none, where the character itself had joined a namesake's tag (ボンバーマン, `mega_man_battle_network_(series)`). Neither counts.
+- Bangumi's labels were tried first by name alone: the franchise they named was right 41–53% of the time, since a label is as often a studio, a magazine, a genre (日常, `nichijou`) or a joke. What a label's other works are under is what makes it evidence.
+- VNDB's "same series" between titles that share no word is as often a brand's line (`痕` and `To Heart`): 4 of 9 such pairs with tags were of one franchise. Those ties are left out, and with them 赫炎のインガノック's to `steampunk_(liarsoft)`.
+- Read by eye as ttheme's page shows them, the five earliest works of the 400 best drawn franchises held three wrong lines, since fixed. Seen and left: `アニメ店長` first under `lucky_star`, since Bangumi puts it inside that work, and the tales `Barbie` films retell under `barbie_(franchise)`.
+- The share of a tag's posts another tag is on comes from a public copy of Danbooru's posts that ends on 2025-10-05, so a tag made since is under another only when Danbooru says so or its qualifier does.
+- Effort: makers medium, since they need a field of their own from source to client; the rest small each.
 
 ## Order
 

@@ -1,13 +1,16 @@
 import type { Database } from 'bun:sqlite'
-import { ADULT, BOOK, CHARACTER, type KeyTable, MAIN, present } from './client/format.ts'
+import { ADULT, BOOK, CHARACTER, FRANCHISE, type KeyTable, MAIN, present } from './client/format.ts'
 import { compare } from './client/order.ts'
+import { refOfKey } from './lineage.ts'
 import { isBook, priorOf, weightOf } from './match.ts'
-import type { Layer, NameKind } from './model.ts'
+import { type Layer, type NameKind, SPINE } from './model.ts'
 
 export type Dbs = Map<Layer, Database>
 
 export const IDS =
   'SELECT entity AS id FROM names UNION SELECT id FROM entities UNION SELECT entity FROM refs UNION SELECT entity FROM homes'
+
+const LINEAGE = "SELECT entity, tag FROM lineage WHERE entity GLOB 'w/*'"
 
 export interface Scores {
   rank: Int32Array
@@ -15,6 +18,7 @@ export interface Scores {
   extra: Int8Array
   adult: Uint8Array
   book: Uint8Array
+  franchise: Uint8Array
   related: Map<Layer, Map<number, number[]>>
 }
 
@@ -61,7 +65,23 @@ export function reachOf(links: Map<number, Iterable<number>>, at: number): numbe
   return found
 }
 
-function scores(dbs: Dbs, eid: Map<string, number>): { score: Scores; links: Map<number, Set<number>> } {
+function franchisesOf(dbs: Dbs, eid: Map<string, number>): Map<number, number[]> {
+  const under = new Map<number, number[]>()
+  for (const row of dbs.get(SPINE)?.query<{ entity: string; tag: string }, []>(LINEAGE).iterate() ?? []) {
+    const [work, at] = [eid.get(row.entity), eid.get(`w/${refOfKey(row.tag)}`)]
+    if (work === undefined || at === undefined) continue
+    const known = under.get(at)
+    if (known) known.push(work)
+    else under.set(at, [work])
+  }
+  return under
+}
+
+function scores(
+  dbs: Dbs,
+  eid: Map<string, number>,
+  franchises: ReadonlyMap<number, readonly number[]>,
+): { score: Scores; links: Map<number, Set<number>> } {
   const n = eid.size
   const best = new Float64Array(n)
   const heads = new Map<number, [medium: string | null, type: string | null]>()
@@ -129,6 +149,7 @@ function scores(dbs: Dbs, eid: Map<string, number>): { score: Scores; links: Map
     extra: new Int8Array(n),
     adult,
     book: new Uint8Array(n),
+    franchise: Uint8Array.from({ length: n }, (_, at) => Number(franchises.has(at))),
     related,
   }
   for (const [id, at] of eid) {
@@ -151,7 +172,12 @@ function scores(dbs: Dbs, eid: Map<string, number>): { score: Scores; links: Map
   return { score, links }
 }
 
-function kinOf(dbs: Dbs, context: Omit<Context, 'kin'>, links: Map<number, Set<number>>): Map<number, number[]> {
+function kinOf(
+  dbs: Dbs,
+  context: Omit<Context, 'kin'>,
+  links: Map<number, Set<number>>,
+  franchises: ReadonlyMap<number, readonly number[]>,
+): Map<number, number[]> {
   const { eid, ids } = context
   const head = Int32Array.from(ids, (_, at) => at)
   const find = (start: number): number => {
@@ -187,19 +213,22 @@ function kinOf(dbs: Dbs, context: Omit<Context, 'kin'>, links: Map<number, Set<n
       casts.set(who, (casts.get(who) ?? new Set<number>()).add(find(work)))
     }
   }
-  for (const [who, families] of casts)
-    kin.set(
-      who,
-      [...families].sort((a, b) => a - b),
-    )
+  const inOrder = (families: Iterable<number>) => [...families].sort((a, b) => a - b)
+  for (const [who, families] of casts) kin.set(who, inOrder(families))
+  for (const [at, works] of franchises) {
+    const families = new Set(works.map(find))
+    families.delete(find(at))
+    kin.set(at, [find(at), ...inOrder(families)])
+  }
   return kin
 }
 
 export function contextOf(dbs: Dbs): Context {
   const numbered = numbering(dbs)
-  const { score, links } = scores(dbs, numbered.eid)
+  const franchises = franchisesOf(dbs, numbered.eid)
+  const { score, links } = scores(dbs, numbered.eid, franchises)
   const context = { ...numbered, score }
-  return { ...context, kin: kinOf(dbs, context, links) }
+  return { ...context, kin: kinOf(dbs, context, links, franchises) }
 }
 
 export interface KeySource {
@@ -256,7 +285,11 @@ export function* keysOf(rows: Iterable<KeySource>, context: Context): Generator<
     if (!group) return
     const { key, at, character, best, main } = group
     const flags =
-      (character ? CHARACTER : 0) | (score.adult[at] ? ADULT : 0) | (score.book[at] ? BOOK : 0) | (masks[at] ?? 0)
+      (character ? CHARACTER : 0) |
+      (score.adult[at] ? ADULT : 0) |
+      (score.book[at] ? BOOK : 0) |
+      (score.franchise[at] ? FRANCHISE : 0) |
+      (masks[at] ?? 0)
     const scores = [score.rank[at] ?? 0, score.standing[at] ?? 0, score.extra[at] ?? 0] as const
     const family = kin.get(at)
     const more: [number | number[]] | [] = family ? [family.length === 1 ? (family[0] as number) : family] : []

@@ -43,6 +43,7 @@ interface Id {
   gate?: string
   kowiki?: true
   finds?: false
+  catalog?: false
   to(value: string): Ref | undefined
 }
 
@@ -75,9 +76,9 @@ const IDS: Record<Kind, Id[]> = {
     { property: 'P3180', only: 'v', to: vndb('v') },
     { property: 'P4983', finds: false, to: numeric('tmdb', 'tv/') },
     { property: 'P4947', finds: false, to: numeric('tmdb', 'movie/') },
-    { property: 'P13236', finds: false, to: danbooru },
-    { property: 'P5794', kowiki: true, to: igdb },
-    { property: 'P1733', kowiki: true, to: numeric('steam') },
+    { property: 'P13236', catalog: false, to: danbooru },
+    { property: 'P5794', kowiki: true, catalog: false, to: igdb },
+    { property: 'P1733', kowiki: true, catalog: false, to: numeric('steam') },
   ],
   character: [
     { property: 'P4085', to: numeric('mal') },
@@ -195,11 +196,17 @@ const NATURES: Record<string, Nature> = {
   Q500834: 'term',
   Q1478437: 'term',
   Q34542827: 'term',
+  Q196600: 'franchise',
+  Q7058673: 'franchise',
+  Q24856: 'franchise',
+  Q559618: 'franchise',
 }
 
 const SAYS_NOTHING = new Set(['Q167270', 'Q431289', 'Q21484471', 'Q14946528'])
 
-const NATURE_ORDER: readonly Nature[] = ['software', 'group', 'organization', 'term']
+const LATIN = /^[\p{Script=Latin}\p{Script=Common}]*\p{Script=Latin}[\p{Script=Latin}\p{Script=Common}]*$/u
+
+const NATURE_ORDER: readonly Nature[] = ['software', 'group', 'organization', 'term', 'franchise']
 
 export function natureOf(types: readonly string[]): Nature | undefined {
   const said = types.filter((type) => !SAYS_NOTHING.has(type))
@@ -257,7 +264,7 @@ const QUERIES: Query[] = [
     file: 'work-parts',
     group: 'work',
     facet: 'parts',
-    pattern: `?part wdt:P179 ?item . ${idPattern(PART_IDS, '?part')}`,
+    pattern: `?part wdt:P179|wdt:P8345 ?item . ${idPattern(PART_IDS, '?part')}`,
   },
   { file: 'work-labels', group: 'work', facet: 'label', pattern: names('rdfs:label') },
   { file: 'work-aliases', group: 'work', facet: 'alias', pattern: names('skos:altLabel') },
@@ -525,7 +532,7 @@ function gather(items: Map<string, Item>, query: Query, rows: Record<string, Ter
         const found = id?.to(value.value)
         if (!found) break
         item.refs.push(found)
-        if (id?.finds !== false && !id?.kowiki) item.catalogued = true
+        if (id?.finds !== false && id?.catalog !== false) item.catalogued = true
         break
       }
       case 'parts': {
@@ -581,19 +588,25 @@ function unique<T>(values: T[]): T[] {
   return [...new Set(values)]
 }
 
+export function labelsIn({ labels }: Pick<Item, 'labels'>): Name[] {
+  if (labels.some(({ lang }) => lang === 'en')) return labels
+  return labels.map((name) => (name.lang || !LATIN.test(name.text) ? name : { ...name, lang: 'en' }))
+}
+
 function namesOf(item: Item): Name[] {
   const out: Name[] = []
   const seen = new Set<string>()
   const texts = new Set<string>()
   const own = item.parts.length > 0 && !item.catalogued ? [] : item.aliases
-  for (const name of [...item.labels, ...item.native, ...own].filter((each) => each.lang)) {
+  const labels = labelsIn(item)
+  for (const name of [...labels, ...item.native, ...own].filter((each) => each.lang)) {
     const key = `${name.lang}\u0000${name.text}`
     if (seen.has(key)) continue
     seen.add(key)
     texts.add(name.text)
     out.push(name)
   }
-  for (const name of [...item.labels, ...own].filter((each) => !each.lang)) {
+  for (const name of [...labels, ...own].filter((each) => !each.lang)) {
     if (texts.has(name.text)) continue
     texts.add(name.text)
     out.push(name)
@@ -646,37 +659,46 @@ export function linkEntries(
   }))
 }
 
+async function naturesOf(raw: string): Promise<Map<Ref, Nature>> {
+  const types = new Map<Ref, string[]>()
+  for (const row of await rowsOf(raw, NATURES_FILE)) {
+    const type = qid(row.type)
+    const tag = row.v && danbooru(row.v.value)
+    if (tag && type) types.set(tag, [...(types.get(tag) ?? []), type])
+  }
+  return new Map(
+    [...types].flatMap(([tag, kinds]) => {
+      const nature = natureOf(kinds)
+      return nature ? [[tag, nature] as const] : []
+    }),
+  )
+}
+
 async function* stage(raw: string): AsyncIterable<Entry> {
   const items: Record<Kind, Map<string, Item>> = { work: new Map(), character: new Map() }
   for (const query of QUERIES) {
     if (query.group !== 'natures') gather(items[kindOf(query.group)], query, await rowsOf(raw, query.file))
   }
+  const natures = await naturesOf(raw)
   for (const [q, item] of items.character) {
     yield entryOf(q, 'character', item)
   }
   for (const [q, item] of items.work) {
-    if (!items.character.has(q)) {
-      yield entryOf(q, 'work', item)
+    if (items.character.has(q)) continue
+    const entry = entryOf(q, 'work', item)
+    const tags = item.refs.filter((id) => natures.get(id) === 'franchise')
+    if (tags.length > 0) {
+      entry.refs = unique(tags)
+      entry.parts = unique([...item.parts, ...item.refs.filter((id) => !tags.includes(id))])
     }
+    yield entry
   }
   const held = new Set([...items.work.values()].flatMap((item) => item.refs))
   for (const { file, to } of LINKS) {
     if (!(await Bun.file(join(raw, `${file}.json`)).exists())) continue
     yield* linkEntries(await rowsOf(raw, file), to, held)
   }
-  const types = new Map<string, string[]>()
-  for (const row of await rowsOf(raw, NATURES_FILE)) {
-    const tag = row.v?.value
-    const type = qid(row.type)
-    if (!tag || !type) continue
-    const known = types.get(tag)
-    if (known) known.push(type)
-    else types.set(tag, [type])
-  }
-  for (const [tag, kinds] of types) {
-    const nature = natureOf(kinds)
-    if (nature) yield { id: ref('danbooru', tag), attach: true, nature, names: [] }
-  }
+  for (const [id, nature] of natures) yield { id, attach: true, nature, names: [] }
 }
 
 async function dated(raw: string): Promise<string | undefined> {

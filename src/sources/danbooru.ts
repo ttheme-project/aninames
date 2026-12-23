@@ -41,6 +41,9 @@ const FILES = {
   wiki: 'wiki.json',
   works: 'works.json',
   titles: 'titles.json',
+  renames: 'renames.json',
+  lines: 'lines.json',
+  forms: 'forms.json',
 } as const
 
 type Part = keyof typeof FILES
@@ -65,7 +68,7 @@ interface Row {
 
 interface TagRow extends Row, Tag {}
 
-interface AliasRow extends Row {
+interface PairRow extends Row {
   antecedent_name: string
   consequent_name: string
 }
@@ -75,21 +78,35 @@ interface WikiRow extends Row {
   other_names: string[]
 }
 
-const QUERIES: Record<Part, { path: string; search: Record<string, string>; only: string }> = {
+interface Query {
+  path: string
+  search: Record<string, string>
+  only: string
+}
+
+const aliased = (category: number, least: number): Query => ({
+  path: '/tag_aliases.json',
+  search: {
+    'search[status]': 'active',
+    'search[consequent_tag][category]': `${category}`,
+    'search[consequent_tag][post_count]': `>=${least}`,
+  },
+  only: 'id,antecedent_name,consequent_name',
+})
+
+const implied = (category: number): Query => ({
+  path: '/tag_implications.json',
+  search: { 'search[status]': 'active', 'search[consequent_tag][category]': `${category}` },
+  only: 'id,antecedent_name,consequent_name',
+})
+
+const QUERIES: Record<Part, Query> = {
   tags: {
     path: '/tags.json',
     search: { 'search[category]': `${CHARACTER}`, 'search[post_count]': `>=${MIN_POSTS}` },
     only: 'id,name,post_count,is_deprecated',
   },
-  aliases: {
-    path: '/tag_aliases.json',
-    search: {
-      'search[status]': 'active',
-      'search[consequent_tag][category]': `${CHARACTER}`,
-      'search[consequent_tag][post_count]': `>=${MIN_POSTS}`,
-    },
-    only: 'id,antecedent_name,consequent_name',
-  },
+  aliases: aliased(CHARACTER, MIN_POSTS),
   wiki: {
     path: '/wiki_pages.json',
     search: {
@@ -115,6 +132,9 @@ const QUERIES: Record<Part, { path: string; search: Record<string, string>; only
     },
     only: 'id,title,other_names',
   },
+  renames: aliased(COPYRIGHT, MIN_WORK_POSTS),
+  lines: implied(COPYRIGHT),
+  forms: implied(CHARACTER),
 }
 
 let requests = 0
@@ -184,16 +204,29 @@ async function pagesOf(part: 'wiki' | 'titles'): Promise<Record<string, string[]
   return Object.fromEntries([...wiki].sort(([a], [b]) => a.localeCompare(b)))
 }
 
+async function aliasesOf(part: 'aliases' | 'renames'): Promise<Record<string, string>> {
+  const aliases = new Map<string, string>()
+  await collect<PairRow>(part, (row) => aliases.set(row.antecedent_name, row.consequent_name))
+  return Object.fromEntries([...aliases].sort(([a], [b]) => a.localeCompare(b)))
+}
+
+async function impliedOf(part: 'lines' | 'forms'): Promise<Record<string, string[]>> {
+  const broader = new Map<string, string[]>()
+  await collect<PairRow>(part, ({ antecedent_name: tag, consequent_name: up }) =>
+    broader.set(tag, [...(broader.get(tag) ?? []), up].sort()),
+  )
+  return Object.fromEntries([...broader].sort(([a], [b]) => a.localeCompare(b)))
+}
+
 const FETCHERS: Record<Part, () => Promise<unknown>> = {
   tags: () => tagsOf('tags'),
   works: () => tagsOf('works'),
   titles: () => pagesOf('titles'),
-  async aliases() {
-    const aliases = new Map<string, string>()
-    await collect<AliasRow>('aliases', (row) => aliases.set(row.antecedent_name, row.consequent_name))
-    return Object.fromEntries([...aliases].sort(([a], [b]) => a.localeCompare(b)))
-  },
+  aliases: () => aliasesOf('aliases'),
+  renames: () => aliasesOf('renames'),
   wiki: () => pagesOf('wiki'),
+  lines: () => impliedOf('lines'),
+  forms: () => impliedOf('forms'),
 }
 
 function countOf(value: unknown): number {
@@ -247,7 +280,21 @@ function ownersOf(wiki: Map<string, string[]>): Map<string, string[]> {
   return owners
 }
 
-function entryOf(tag: Tag, synonyms: string[], others: string[], owners: Map<string, string[]>): Entry {
+const refsOf = (tags: readonly string[]) => tags.map((tag) => ref('danbooru', tag))
+
+function synonymsOf(aliases: Readonly<Record<string, string>>): Map<string, string[]> {
+  const synonyms = new Map<string, string[]>()
+  for (const [tag, now] of Object.entries(aliases)) synonyms.set(now, [...(synonyms.get(now) ?? []), tag].sort())
+  return synonyms
+}
+
+function entryOf(
+  tag: Tag,
+  synonyms: string[],
+  others: string[],
+  owners: Map<string, string[]>,
+  broader: readonly string[],
+): Entry {
   const seen = new Set<string>()
   const names: Name[] = []
   const add = (text: string, kind: Name['kind']) => {
@@ -269,7 +316,8 @@ function entryOf(tag: Tag, synonyms: string[], others: string[], owners: Map<str
     if (shared.length <= 1 && (hasKana(text) || hasKanji(text)) && !link.includes(text)) link.push(text)
   }
   const entry: Entry = { id: ref('danbooru', tag.name), kind: 'character', names, rank: tag.post_count }
-  if (synonyms.length > 0) entry.refs = synonyms.map((synonym) => ref('danbooru', synonym))
+  if (synonyms.length > 0) entry.refs = refsOf(synonyms)
+  if (broader.length > 0) entry.within = refsOf(broader)
   if (link.length > 0) entry.link = link
   return entry
 }
@@ -308,7 +356,7 @@ export default {
     const next: Meta = { host: HOST, date: new Date().toISOString(), threshold: MIN_POSTS, counts, requests }
     await save(join(raw, 'meta.json'), next)
     console.log(
-      `danbooru: ${counts.tags} character tags with ${MIN_POSTS}+ posts, ${counts.aliases} aliases, ${counts.wiki} wiki pages with other names; ${requests} requests to ${HOST}`,
+      `danbooru: ${counts.tags} character tags with ${MIN_POSTS}+ posts, ${counts.aliases} aliases, ${counts.wiki} wiki pages with other names, ${counts.lines} copyrights and ${counts.forms} characters under a broader tag; ${requests} requests to ${HOST}`,
     )
   },
   async dated(raw) {
@@ -317,19 +365,17 @@ export default {
   },
   async *stage(raw) {
     const tags = await read<Tag[]>(raw, 'tags')
-    const aliases = await read<Record<string, string>>(raw, 'aliases')
     const wiki = new Map(Object.entries(await read<Record<string, string[]>>(raw, 'wiki')))
-    const synonyms = new Map<string, string[]>()
-    for (const [antecedent, consequent] of Object.entries(aliases)) {
-      const list = synonyms.get(consequent)
-      if (list) list.push(antecedent)
-      else synonyms.set(consequent, [antecedent])
-    }
+    const synonyms = synonymsOf(await read<Record<string, string>>(raw, 'aliases'))
     const owners = ownersOf(wiki)
+    const forms = await read<Record<string, string[]>>(raw, 'forms')
     for (const tag of tags) {
       if (tag.is_deprecated) continue
-      yield entryOf(tag, (synonyms.get(tag.name) ?? []).sort(), wiki.get(tag.name) ?? [], owners)
+      const others = wiki.get(tag.name) ?? []
+      yield entryOf(tag, synonyms.get(tag.name) ?? [], others, owners, forms[tag.name] ?? [])
     }
+    const renames = synonymsOf(await read<Record<string, string>>(raw, 'renames'))
+    const lines = await read<Record<string, string[]>>(raw, 'lines')
     const titles = new Map(Object.entries(await read<Record<string, string[]>>(raw, 'titles')))
     const works = (await read<Tag[]>(raw, 'works')).filter((tag) => !tag.is_deprecated && !META.has(tag.name))
     const bases = new Map<string, number>()
@@ -363,6 +409,10 @@ export default {
         names,
         rank: tag.post_count,
       }
+      const olds = renames.get(tag.name)
+      if (olds) entry.refs = refsOf(olds)
+      const broader = lines[tag.name]
+      if (broader) entry.within = refsOf(broader)
       if (link.length > 0) entry.link = link
       yield entry
     }

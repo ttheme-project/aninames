@@ -1,8 +1,18 @@
 import type { Staged } from './build.ts'
 import { apart, type Copyrights, type Drawn, majorsOf, NO_COPYRIGHTS, ownersOf } from './copyrights.ts'
-import { attachByTitleStart, closure, type WorkGraph, workGraph, workNames } from './families.ts'
+import {
+  attachByTitleStart,
+  closure,
+  settleFamilies,
+  type WorkGraph,
+  workGraph,
+  workless,
+  workNames,
+  worksBelow,
+} from './families.ts'
 import { tiesOf } from './graph.ts'
 import { foldHan } from './han.ts'
+import { outward } from './lineage.ts'
 import type { Entry, Kind } from './model.ts'
 import { flat, foldLatin, hasKanji, japanese, latinKey, qualifiers, titleKey } from './text.ts'
 import { node, Union } from './union.ts'
@@ -29,11 +39,15 @@ const LEARNED_SHARE = 0.1
 
 const KIN_LEVEL = 2
 
+const FULL: ReadonlySet<number> = new Set([2, 4])
+
 const LATIN_TITLE = 4
 
 const PART_WORKS = 40
 
 const STORE = 'steam:'
+
+const SERIES = /\s*(?:シリーズ|系列|시리즈|series)$/iu
 
 export const REASONS = {
   work: ['no-title', 'title-absent', 'year-off', 'ambiguous', 'sibling', 'split', 'unvouched', 'refused'],
@@ -195,9 +209,10 @@ function attachWorks(union: Union, staged: Staged[], trace?: Trace): number {
   const bySource = new Map<string, Map<string, Set<string>>>()
   const keysOf = new Map<string, Map<string, string>>()
   const own = new Set<string>()
+  const franchises = new Set(staged.flatMap(({ entry }) => (entry.nature === 'franchise' ? [entry.id] : [])))
   for (const s of staged) {
     const { entry } = s
-    if (entry.attach || entry.kind !== 'work') continue
+    if (entry.attach || entry.kind !== 'work' || entry.refs?.some((tag) => franchises.has(tag))) continue
     const root = union.find(node('work', entry.id))
     if (s.source !== BANGUMI && !union.anchored(root)) own.add(root)
     if (entry.year) {
@@ -278,6 +293,7 @@ interface Pending {
   copyrights: Drawn[]
   named: Set<string>
   tags: string[]
+  posts: number
 }
 
 const DANBOORU = 'danbooru:'
@@ -344,6 +360,7 @@ function attachCharacters(
   }
   const holders = new Map<string, Set<string>>()
   const primary = new Map<string, Set<string>>()
+  const bare = new Map<string, Set<string>>()
   const appears = new Map<string, Set<string>>()
   const ranks = new Map<string, number>()
   for (const s of staged) {
@@ -359,15 +376,21 @@ function attachCharacters(
       const found = characterKey(name.text)
       if (!found) continue
       remember(holders, found.key, root)
-      if (name.kind === 'main' || name.kind === 'official') remember(primary, found.key, root)
+      if (name.kind !== 'main' && name.kind !== 'official') continue
+      remember(primary, found.key, root)
+      if (qualifiers(name.text).quals.length === 0) remember(bare, found.key, root)
     }
   }
   const ranked = (named: Iterable<string>) =>
     [...named].sort((a, b) => (ranks.get(b) ?? 0) - (ranks.get(a) ?? 0) || (a < b ? -1 : 1))
-  const chosen = (key: string, named: readonly string[], scoped: boolean, dominance: boolean) => {
+  const chosen = (key: string, level: number, named: readonly string[], scoped: boolean, dominance: boolean) => {
     if (named.length === 1) return named[0]
     const main = scoped ? named.filter((at) => primary.get(key)?.has(at)) : []
     if (main.length === 1) return main[0]
+    if (main.length > 1 && level >= KIN_LEVEL) {
+      const plain = main.filter((at) => bare.get(key)?.has(at))
+      return ranked(plain.length > 0 ? plain : main)[0]
+    }
     const [first, second] = ranked(named)
     if (together(named.map((at) => appears.get(at) ?? new Set<string>()))) return first
     const lead = ranks.get(first ?? '') ?? 0
@@ -409,6 +432,7 @@ function attachCharacters(
       copyrights: [],
       named: new Set<string>(),
       tags: [],
+      posts: 0,
     }
     pending.set(root, found)
     const widen = (work: string) => {
@@ -422,6 +446,7 @@ function attachCharacters(
     if (s.source === 'danbooru') {
       found.drawn = true
       found.tags.push(entry.id.slice(DANBOORU.length))
+      found.posts = Math.max(found.posts, entry.rank ?? 0)
       found.copyrights.push(...drawnBy(entry))
       found.plain ||= qualifiers(entry.id.slice('danbooru:'.length).replace(/_/g, ' ')).quals.length === 0
       for (const tag of [entry.id, ...(entry.refs ?? [])]) {
@@ -441,7 +466,7 @@ function attachCharacters(
   let attached = 0
   let separate = 0
   const postsOf = (found: Pending) => Math.max(0, ...found.copyrights.map((drawn) => drawn.posts))
-  const inOrder = [...pending].sort((a, b) => postsOf(b[1]) - postsOf(a[1]) || byKey(a, b))
+  const inOrder = [...pending].sort((a, b) => postsOf(b[1]) - postsOf(a[1]) || b[1].posts - a[1].posts || byKey(a, b))
   const appearing = (at: string) => appears.get(at) ?? new Set<string>()
   const kinOf = (key: string, target: string) => {
     const mains = primary.get(key)
@@ -460,7 +485,7 @@ function attachCharacters(
       if (named.length === 0) continue
       const found = levels.get(level) ?? new Map<string, string[]>()
       levels.set(level, found)
-      const target = chosen(key, named, scoped, plain && !scoped && level >= 2)
+      const target = chosen(key, level, named, scoped, plain && !scoped && level >= KIN_LEVEL)
       if (target === undefined) continue
       const kin = scoped && level >= KIN_LEVEL ? kinOf(key, target) : target
       found.set(kin, [...(found.get(kin) ?? []), key])
@@ -502,33 +527,66 @@ function attachCharacters(
     let found = reached.get(tag)
     if (!found) {
       const family = families.get(`${DANBOORU}${tag}`)
-      found = new Set(family ? [...family.works, ...family.reached] : [])
+      found = new Set([...(family?.works ?? []), ...(family?.reached ?? []), ...worksBelow(graph, `${DANBOORU}${tag}`)])
       reached.set(tag, found)
     }
     return found
   }
   const inAny = (sets: readonly ReadonlySet<string>[]) => (work: string) => sets.some((set) => set.has(work))
-  const majors = (found: Pending) => [...new Set(found.copyrights.flatMap(majorsOf))]
-  const inherited = (found: Pending): string | null | undefined => {
-    const tags = majors(found)
-    for (const tag of found.tags) {
-      const parts = /^(.+?)((?:_\([^)]*\))+)$/.exec(tag)
-      if (!parts) continue
-      const quals = (parts[2] ?? '').match(/_\([^)]*\)/g) ?? []
-      const bases = quals.length >= 2 ? [quals.slice(1).join(''), quals.at(-1) ?? ''] : ['']
-      for (const rest of new Set(bases)) {
-        const base = `${parts[1]}${rest}`
-        const key = node('character', `${DANBOORU}${base}`)
-        if (!union.has(key) || !union.anchored(key)) continue
-        const drawn = copyrights.characters.get(base)
-        if (quals.length < 2 && !(drawn && majorsOf(drawn).some((at) => tags.includes(at)))) continue
-        const known = tagKeys.get(`${DANBOORU}${base}`)
-        const keys = new Map([...found.keys].filter(([name]) => !known?.has(name)))
-        const own = keys.size > 0 ? pick({ ...found, keys }, true, inAny(tags.map(reachOf))) : null
-        return own === null ? union.find(key) : own
-      }
+  const majors = (found: Pending) => {
+    const all = [...new Set(found.copyrights.flatMap(majorsOf))]
+    const broad = new Set(all.flatMap((tag) => outward(graph.above, tag)))
+    return all.filter((tag) => !broad.has(tag))
+  }
+  const guessed = (tag: string, tags: readonly string[]): string[] => {
+    const parts = /^(.+?)((?:_\([^)]*\))+)$/.exec(tag)
+    if (!parts) return []
+    const quals = (parts[2] ?? '').match(/_\([^)]*\)/g) ?? []
+    if (quals.length >= 2) return [quals.slice(1).join(''), quals.at(-1) ?? ''].map((rest) => `${parts[1]}${rest}`)
+    const base = parts[1] ?? ''
+    const drawn = copyrights.characters.get(base)
+    return drawn && majorsOf(drawn).some((at) => tags.includes(at)) ? [base] : []
+  }
+  const anchorIn = (bases: readonly string[]) => {
+    const base = bases.find((each) => {
+      const key = node('character', `${DANBOORU}${each}`)
+      return union.has(key) && union.anchored(key)
+    })
+    return base === undefined ? undefined : { base, target: union.find(node('character', `${DANBOORU}${base}`)) }
+  }
+  const beyond = ({ keys }: Pending, base: string) => {
+    const known = tagKeys.get(`${DANBOORU}${base}`)
+    return new Map([...keys].filter(([key]) => !known?.has(key)))
+  }
+  const formOf = (found: Pending, tags: readonly string[]): string | undefined => {
+    const plain = (tag: string) => flat(qualifiers(tag).base)
+    const bases = found.tags.flatMap((tag) => {
+      const up = outward(graph.forms, tag)
+      return [...up.filter((base) => plain(base) === plain(tag)), ...up.filter((base) => plain(base) !== plain(tag))]
+    })
+    const form = anchorIn(bases)
+    if (!form) return undefined
+    const speaks = ([key, level]: readonly [string, number]) => (FULL.has(level) ? holders : primary).get(key)
+    const own = [...beyond(found, form.base)].filter((name) => speaks(name))
+    const calledIn = (works: readonly ReadonlySet<string>[], least: number) => {
+      const names = own.filter(([, level]) => level >= least)
+      const named = names.length > 0 ? pick({ ...found, keys: new Map(names) }, true, inAny(works)) : undefined
+      return named && names.some((name) => speaks(name)?.has(named)) ? named : undefined
     }
-    return null
+    const family = [...appearing(form.target)].map(familyOf)
+    const wide = [...outward(graph.above, ...tags).map(reachOf), ...family]
+    const named = calledIn(tags.length > 0 ? tags.map(reachOf) : family, 0) ?? calledIn(wide, KIN_LEVEL)
+    if (named) return named
+    const drawn = copyrights.characters.get(form.base)
+    const elsewhere = drawn && tags.length > 0 && !majorsOf(drawn).some((tag) => tags.includes(tag))
+    return (elsewhere ? pick(found, true, inAny(tags.map(worksOf))) : undefined) ?? form.target
+  }
+  const inherited = (found: Pending, tags: readonly string[]): string | null | undefined => {
+    const plain = anchorIn(found.tags.flatMap((tag) => guessed(tag, tags)))
+    if (!plain) return null
+    const keys = beyond(found, plain.base)
+    const own = keys.size > 0 ? pick({ ...found, keys }, true, inAny(tags.map(reachOf))) : null
+    return own === null ? plain.target : own
   }
   type Step = [step: string, target: string | null | undefined]
   const characterMiss = (found: Pending, steps: readonly Step[], tags: readonly string[]): Reason => {
@@ -562,9 +620,10 @@ function attachCharacters(
       return target
     }
     const tags = majors(found)
-    const parent = inherited(found)
+    const form = formOf(found, tags)
+    const parent = form ?? inherited(found, tags)
     if (parent !== null) {
-      place(root, found, tried('base tag', parent), () => 'ambiguous')
+      place(root, found, tried(form ? 'form of' : 'base tag', parent), () => 'ambiguous')
       describe(root, found, steps, tags)
       continue
     }
@@ -576,6 +635,8 @@ function attachCharacters(
       )
     }
     if (target === null && tags.length > 0) target = tried('reach', pick(found, true, inAny(tags.map(reachOf))))
+    const broad = outward(graph.above, ...tags)
+    if (target === null && broad.length > 0) target = tried('franchise', pick(found, true, inAny(broad.map(reachOf))))
     if (target === null && found.scope.size === 0 && (!found.known || found.drawn)) {
       const placed = !found.plain && tags.some((tag) => reachOf(tag).size > 0)
       const keys = new Map(
@@ -615,14 +676,14 @@ function attachCharacters(
   }
   for (const [root, found] of inOrder) {
     if (union.anchored(root)) continue
-    const parent = inherited(found)
+    const tags = majors(found)
+    const parent = formOf(found, tags) ?? inherited(found, tags)
     if (parent !== null) {
       place(root, found, parent)
       continue
     }
-    const tags = majors(found)
     const sets = tags.flatMap((tag) => {
-      const votes = reachOf(tag).size > 0 ? undefined : learned.get(tag)
+      const votes = worksOf(tag).size > 0 ? undefined : learned.get(tag)
       return votes ? [new Set(votes.keys())] : []
     })
     const target = sets.length > 0 ? pick(found, true, inAny(sets)) : null
@@ -638,45 +699,59 @@ function attachCharacters(
   return attached
 }
 
-function attachSeries(union: Union, staged: Staged[], graph: WorkGraph): number {
-  const holders = new Map<string, string[]>()
-  for (const [tag, family] of graph.families) {
-    for (const root of [...family.works, ...family.reached]) {
-      const known = holders.get(root)
-      if (known) known.push(tag)
-      else holders.set(root, [tag])
-    }
-  }
-  const reach = (tag: string) => {
-    const family = graph.families.get(tag)
-    return family ? family.works.length + family.reached.size : Number.POSITIVE_INFINITY
-  }
-  const keyOf = (text: string) => flat(qualifiers(text).base)
+export function calledAs(staged: readonly Staged[]): (series: Entry) => string[] {
+  const keyOf = (text: string) => flat(qualifiers(text).base.replace(SERIES, ''))
   const named = new Map<string, Set<string>>()
   for (const { entry } of staged) {
-    if (entry.family)
-      named.set(entry.id, new Set([...entry.names.map((name) => name.text), ...(entry.link ?? [])].map(keyOf)))
+    if (!entry.family) continue
+    for (const text of [...entry.names.map((name) => name.text), ...(entry.link ?? [])]) {
+      remember(named, keyOf(text), entry.id)
+    }
+  }
+  return ({ names }) => [...new Set(names.flatMap((name) => [...(named.get(keyOf(name.text)) ?? [])]))]
+}
+
+function attachSeries(union: Union, staged: Staged[], graph: WorkGraph): number {
+  const tagsCalled = calledAs(staged)
+  const held = new Map<string, Set<string>>()
+  const worksOf = (tag: string) => {
+    let found = held.get(tag)
+    if (!found) {
+      const { works = [], loose = [], reached = [] } = graph.families.get(tag) ?? {}
+      found = new Set([...works, ...loose, ...reached, ...worksBelow(graph, tag)])
+      held.set(tag, found)
+    }
+    return found
   }
   let attached = 0
   for (const { entry } of staged) {
     if (entry.attach || entry.kind !== 'work' || !entry.parts?.length) continue
-    const keys = new Set(entry.names.map((name) => keyOf(name.text)))
     const self = node('work', entry.id)
-    if (!union.has(self) || union.anchored(self)) continue
-    const roots = new Set<string>()
-    for (const part of entry.parts) {
-      const at = node('work', part)
-      if (union.has(at) && union.anchored(at)) roots.add(union.find(at))
-    }
-    if (roots.size === 0) continue
-    const [first, ...rest] = [...roots].map((root) => holders.get(root) ?? [])
-    const common = (first ?? []).filter(
-      (tag) => rest.every((tags) => tags.includes(tag)) && [...(named.get(tag) ?? [])].some((key) => keys.has(key)),
-    )
-    const least = Math.min(...common.map(reach))
-    const heads = new Set(common.filter((tag) => reach(tag) === least).map((tag) => graph.families.get(tag)?.head))
-    const [head] = heads
-    if (heads.size === 1 && head && union.union(head, self)) attached++
+    if (!union.has(self)) continue
+    const parts = entry.parts.map((part) => node('work', part))
+    const own = entry.refs?.find((tag) => graph.families.has(tag))
+    if (own) graph.families.get(own)?.parts.push(...parts)
+    if (union.anchored(self)) continue
+    const roots = new Set(parts.filter((at) => union.has(at) && union.anchored(at)).map((at) => union.find(at)))
+    const fits = tagsCalled(entry)
+      .map((tag) => {
+        const works = worksOf(tag)
+        const head = graph.families.get(tag)?.head
+        return {
+          tag,
+          at: head ?? node('work', tag),
+          own: head ? 0 : 1,
+          size: works.size,
+          holds: roots.intersection(works).size,
+        }
+      })
+      .filter(({ at, holds }) => holds > 0 && union.has(at) && union.anchored(at))
+      .sort((a, b) => b.holds - a.holds || b.own - a.own || a.size - b.size)
+    const [best] = fits
+    const equal = fits.filter(({ holds, own, size }) => holds === best?.holds && own === best.own && size === best.size)
+    if (!best || new Set(equal.map(({ at }) => at)).size > 1 || !union.union(best.at, self)) continue
+    attached++
+    graph.families.get(best.tag)?.parts.push(...parts)
   }
   return attached
 }
@@ -740,7 +815,7 @@ function headsOf(
   const earliest = (works: readonly string[]) => works.toSorted((a, b) => year(a) - year(b) || byName(a, b))[0]
   for (const [id, family] of graph.families) {
     const votes = learned.get(id.slice(DANBOORU.length))
-    if (family.works.length > 0 || !votes?.size) continue
+    if (family.works.length > 0 || workless(graph, id) || worksBelow(graph, id).length > 0 || !votes?.size) continue
     const counts = new Map<Medium, number>()
     for (const work of votes.keys()) {
       const medium = media.get(work)
@@ -758,12 +833,10 @@ function headsOf(
       earliest(exact.filter((work) => votes.has(work))) ??
       earliest(exact.filter((work) => media.get(work) === usual)) ??
       named.toSorted((a, b) => (votes.get(b) ?? 0) - (votes.get(a) ?? 0) || year(a) - year(b) || byName(a, b))[0]
-    family.reached = new Set(votes.keys())
-    if (!head || graph.natures.has(id)) continue
+    if (!head) continue
     family.works = [head]
     family.head = head
-    for (const work of closure(graph.links, [head])) family.reached.add(work)
-    family.reached.delete(head)
+    family.reached = closure(graph.kin, [head])
   }
 }
 
@@ -817,14 +890,21 @@ export function link(
   console.log(
     `build: attached ${works} works by a Japanese title, or failing that a game's Latin title, only one Bangumi work of that medium and year has`,
   )
-  const graph = workGraph(union, staged, workTitles(union, staged), workNames(union, staged))
+  const graph = workGraph(union, staged, workTitles(union, staged), workNames(union, staged), copyrights)
   const characters = attachCharacters(union, staged, graph, copyrights, trace)
   console.log(`build: attached ${characters} characters by a name only one Bangumi character in reach has`)
   const started = attachByTitleStart(union, staged, graph)
   console.log(`build: ${started} copyright tags took the works whose titles start with their names`)
+  const alone = settleFamilies(graph, staged)
+  console.log(`build: ${alone} copyright tags with narrower tags are a franchise no work of theirs stands for`)
+  for (const [id, { head }] of graph.families) {
+    const self = node('work', id)
+    if (head && union.has(self)) union.union(head, self)
+    else if (!head && graph.natures.get(id) !== 'term') union.settle(self)
+  }
   const series = attachSeries(union, staged, graph)
   console.log(
-    `build: attached ${series} series to the head of the narrowest family of their name that holds all their parts`,
+    `build: attached ${series} series to what stands for the tag of their name that holds the most of their parts`,
   )
   return { union, graph }
 }

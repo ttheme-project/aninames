@@ -21,6 +21,7 @@ import {
   TRUSTED,
 } from './client/format.ts'
 import { compare } from './client/order.ts'
+import { INHERITED } from './families.ts'
 import { LAYERS, type Layer, type NameKind, SPINE } from './model.ts'
 import { licenses, notice, TERMS } from './pack.ts'
 import { contextOf, type Context as Derived, IDS, type Key, keyRows, reachOf } from './rows.ts'
@@ -113,7 +114,8 @@ function keyTable(db: Database, layer: Layer, table: KeyTable, context: Context)
 const TAG_SQL: Record<'tag' | 'home', string> = {
   tag: `SELECT entity, substr(ref, 10) AS tag, max(rank) AS posts, min(tier) AS tier FROM refs
 WHERE ref GLOB 'danbooru:*' GROUP BY entity, ref
-UNION ALL SELECT entity, key AS tag, NULL AS posts, tier FROM families`,
+UNION ALL SELECT entity, key AS tag, NULL AS posts, tier FROM families
+UNION ALL SELECT entity, tag, NULL AS posts, ${INHERITED} AS tier FROM lineage`,
   home: `SELECT entity, tag, posts, tier FROM homes UNION ALL
 SELECT c.entity, c.tag, h.posts, c.tier FROM copyrights c JOIN homes h ON h.entity = c.entity`,
 }
@@ -175,6 +177,7 @@ SELECT ids.id AS id,
   (SELECT tag FROM homes WHERE entity = ids.id) AS home,
   (SELECT json_group_array(tag) FROM copyrights WHERE entity = ids.id) AS copyrights,
   (SELECT key FROM families WHERE entity = ids.id) AS family,
+  (SELECT json_group_array(tag) FROM (SELECT tag FROM lineage WHERE entity = ids.id ORDER BY depth)) AS lineage,
   e.origin AS origin, e.year AS year, e.medium AS medium, e.genres AS genres, e.nature AS nature
 FROM ids LEFT JOIN entities e ON e.id = ids.id ORDER BY ids.id`
 
@@ -213,6 +216,7 @@ function entityTable(db: Database, layer: Layer, context: Context): Writer {
         home: string | null
         copyrights: string
         family: string | null
+        lineage: string
         origin: string | null
         year: number | null
         medium: string | null
@@ -263,6 +267,7 @@ function entityTable(db: Database, layer: Layer, context: Context): Writer {
           row.genres ? row.genres.split(' ') : [],
           row.nature,
           row.family,
+          JSON.parse(row.lineage) as string[],
         ]),
       ],
       row.id,

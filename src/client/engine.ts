@@ -1,8 +1,8 @@
-import { belowSeed, liftsBelow, swapLayout, TOP, typing } from '../match.ts'
+import { belowSeed, franchisePrior, liftsBelow, swapLayout, TOP, typing } from '../match.ts'
 import type { Kind } from '../model.ts'
 import { editDistance, flat, latinKey, partKey, qualifiers, soundKeys } from '../text.ts'
 import type { Reader } from './chunks.ts'
-import { ADULT, BOOK, CHARACTER, type KeyRow, type KeyTable, layersOf, MAIN } from './format.ts'
+import { ADULT, BOOK, CHARACTER, FRANCHISE, type KeyRow, type KeyTable, layersOf, MAIN } from './format.ts'
 
 export type Match = 'name' | 'part' | 'prefix' | 'sound' | 'typo' | 'family'
 
@@ -27,6 +27,7 @@ export interface Hit {
   adult: boolean
   mask: number
   book: boolean
+  franchise: boolean
   kin: readonly number[]
   tied: boolean
   seed?: number
@@ -54,6 +55,7 @@ function hitOf(row: KeyRow, score: number, how: string): Hit {
     adult: (flags & ADULT) !== 0,
     mask: layersOf(flags),
     book: (flags & BOOK) !== 0,
+    franchise: (flags & FRANCHISE) !== 0,
     kin: row[8] ?? (character ? [] : [row[1]]),
     tied: !character && row[8] !== undefined,
   }
@@ -149,12 +151,12 @@ function family(view: Reader, hits: Map<number, Hit>, query: string): void {
     })
     for (const { eid } of works) {
       const own = hits.get(eid) as Hit
-      if (eid === seed.eid || own.kin[0] !== seed.kin[0] || own.score >= score) continue
+      if (eid === seed.eid || !seed.kin.includes(own.kin[0] as number) || own.score >= score) continue
       if (own.how !== 'part' && !own.matched.includes(wanted) && !own.matched.includes(seed.matched)) continue
       hits.set(eid, { ...own, ...lifted(own) })
     }
     const family = seed.kin[0] as number
-    if (!seed.tied || (!read.has(family) && read.size >= FAMILIES)) continue
+    if (!seed.tied || seed.kin.length > 1 || (!read.has(family) && read.size >= FAMILIES)) continue
     const rows = read.get(family) ?? view.kin(family)
     read.set(family, rows)
     for (const row of rows) {
@@ -177,8 +179,8 @@ function scoped(view: Reader, query: string): Map<number, Hit> {
       const people = [...candidates(view, who.join(' '), 'character').values()].filter((h) => h.score >= 80)
       const families = new Map<number, number>()
       for (const work of candidates(view, where.join(' '), 'work').values()) {
-        const family = work.kin[0] as number
-        if (work.score >= 50) families.set(family, Math.max(families.get(family) ?? 0, work.score))
+        if (work.score < 50) continue
+        for (const family of work.kin) families.set(family, Math.max(families.get(family) ?? 0, work.score))
       }
       for (const person of people) {
         const titled = Math.max(0, ...person.kin.map((each) => families.get(each) ?? 0))
@@ -231,7 +233,8 @@ export function search(view: Reader, query: string, options: Options = {}): Hit[
     }
     merge(typos, 1)
   }
-  const prior = (hit: Hit) => (hit.kind === 'work' ? hit.extra : 0)
+  const extra = (hit: Hit) => hit.extra + (hit.franchise ? franchisePrior(hit.how) : 0)
+  const prior = (hit: Hit) => (hit.kind === 'work' ? extra(hit) : 0)
   const first = [...hits.values()]
     .map((hit) => ({ ...hit, score: hit.score + (15 * hit.rank) / 1000 + prior(hit) }))
     .sort((a, b) => b.score - a.score)
@@ -240,7 +243,7 @@ export function search(view: Reader, query: string, options: Options = {}): Hit[
   const weight = /\s/.test(query.trim()) ? 15 : 25
   const scored = first.map((hit) => ({
     ...hit,
-    score: (hits.get(hit.eid)?.score ?? 0) + (weight * hit.standing) / 1000 + hit.extra,
+    score: (hits.get(hit.eid)?.score ?? 0) + (weight * hit.standing) / 1000 + extra(hit),
   }))
   const finals = new Map(scored.map((hit) => [hit.eid, hit.score]))
   return scored

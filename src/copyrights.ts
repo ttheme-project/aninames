@@ -1,7 +1,11 @@
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import type { Staged } from './build.ts'
+import { open, qualifiers } from './text.ts'
 
 const FILE = join(import.meta.dirname, '..', 'data', 'copyrights.json.gz')
+
+const TAG = 'danbooru:'
 
 const SURE_POSTS = 5
 
@@ -9,7 +13,11 @@ const OWNED = 0.8
 
 const MAJOR = 0.5
 
+const CONTAINED = 0.98
+
 const CONFIDENCE = 1.96
+
+const LEAST_OWNED = 3
 
 export interface Drawn {
   posts: number
@@ -19,19 +27,39 @@ export interface Drawn {
 export interface Copyrights {
   characters: ReadonlyMap<string, Drawn>
   sizes: ReadonlyMap<string, number>
+  within: ReadonlyMap<string, Drawn>
 }
 
-export const NO_COPYRIGHTS: Copyrights = { characters: new Map(), sizes: new Map() }
+export const NO_COPYRIGHTS: Copyrights = { characters: new Map(), sizes: new Map(), within: new Map() }
+
+const drawnIn = (counts: Record<string, [number, [string, number][]]>) =>
+  new Map(Object.entries(counts).map(([tag, [posts, works]]) => [tag, { posts, works }]))
 
 export async function readCopyrights(path = FILE): Promise<Copyrights> {
   const raw = gunzipSync(new Uint8Array(await Bun.file(path).arrayBuffer()))
-  const { characters, copyrights } = JSON.parse(new TextDecoder().decode(raw)) as {
+  const { characters, copyrights, within } = JSON.parse(new TextDecoder().decode(raw)) as {
     characters: Record<string, [number, [string, number][]]>
     copyrights: Record<string, number>
+    within: Record<string, [number, [string, number][]]>
   }
+  return { characters: drawnIn(characters), sizes: new Map(Object.entries(copyrights)), within: drawnIn(within) }
+}
+
+export function renamed(copyrights: Copyrights, staged: readonly Staged[]): Copyrights {
+  const names = new Map(
+    staged.flatMap(({ entry }) => (entry.family ? (entry.refs ?? []).map((old) => [old, entry.id] as const) : [])),
+  )
+  const now = (tag: string) => (names.get(`${TAG}${tag}`) ?? `${TAG}${tag}`).slice(TAG.length)
+  const summed = (counts: Iterable<readonly [tag: string, count: number]>, most = Number.POSITIVE_INFINITY) => {
+    const sums = new Map<string, number>()
+    for (const [tag, count] of counts) sums.set(now(tag), Math.min(most, (sums.get(now(tag)) ?? 0) + count))
+    return sums
+  }
+  const moved = ({ posts, works }: Drawn): Drawn => ({ posts, works: [...summed(works, posts)] })
   return {
-    characters: new Map(Object.entries(characters).map(([tag, [posts, works]]) => [tag, { posts, works }])),
-    sizes: new Map(Object.entries(copyrights)),
+    characters: new Map([...copyrights.characters].map(([tag, drawn]) => [tag, moved(drawn)])),
+    sizes: summed(copyrights.sizes),
+    within: new Map([...copyrights.within].map(([tag, drawn]) => [now(tag), moved(drawn)])),
   }
 }
 
@@ -65,6 +93,50 @@ export function closestWork(drawn: Drawn, sizes: ReadonlyMap<string, number>): s
 
 export function ownersOf(drawn: Drawn, home?: string): string[] {
   return drawn.works.flatMap(([tag, count]) => (tag !== home && surely(count, drawn.posts, OWNED) ? [tag] : []))
+}
+
+export function containersOf(tag: string, copyrights: Copyrights, share = CONTAINED): string[] {
+  const held = copyrights.within.get(tag)
+  return held ? held.works.flatMap(([up, count]) => (surely(count, held.posts, share) ? [up] : [])) : []
+}
+
+export function qualifierOwners(tags: Iterable<string>, copyrights: Copyrights): (tag: string) => string | undefined {
+  const named = new Map<string, string>()
+  const parts = [...tags].map((tag) => ({ tag, ...qualifiers(tag.replace(/_/g, ' ')) }))
+  for (const { tag, base, quals } of parts) {
+    if (quals.every(open) && (quals.length === 0 || !named.has(base))) named.set(base, tag)
+  }
+  const bases = new Map(parts.map(({ tag, base }) => [tag, base]))
+  const holding = (tag: string, qual: string) => {
+    const drawn = copyrights.characters.get(qual.replace(/ /g, '_'))
+    const home = drawn && closestWork(drawn, copyrights.sizes)
+    return containersOf(tag, copyrights).find((up) => up === home || bases.get(up) === qual)
+  }
+  const owned = new Map(
+    parts.flatMap(({ tag, quals: [qual, ...more] }) => {
+      const owner = qual && more.length === 0 ? (named.get(qual) ?? holding(tag, qual)) : undefined
+      return owner && owner !== tag ? [[tag, owner] as const] : []
+    }),
+  )
+  return (tag) => owned.get(tag)
+}
+
+export function ownedBy(tags: readonly string[], copyrights: Copyrights): Map<string, string> {
+  const ownerOf = qualifierOwners(tags, copyrights)
+  const pairs = tags.flatMap((tag) => {
+    const owner = ownerOf(tag)
+    return owner ? [{ tag, owner, held: containersOf(tag, copyrights, OWNED).includes(owner) }] : []
+  })
+  const counted = pairs.filter(({ tag }) => copyrights.within.has(tag))
+  const usual = (owner: string) => {
+    const all = counted.filter((pair) => pair.owner === owner)
+    return all.length >= LEAST_OWNED && all.filter(({ held }) => held).length >= OWNED * all.length
+  }
+  return new Map(
+    pairs.flatMap(({ tag, owner, held }) =>
+      held || (!copyrights.within.has(tag) && usual(owner)) ? [[tag, owner] as const] : [],
+    ),
+  )
 }
 
 export function apart(a: Drawn, b: Drawn): boolean {

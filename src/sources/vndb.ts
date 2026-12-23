@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
 import { type Entry, type Name, type NameKind, type Ref, ROLES, type Role, ref, type Source } from '../model.ts'
 import { download, request } from '../net.ts'
-import { hasHangul, hasKanji } from '../text.ts'
+import { flat, hasHangul, hasKanji } from '../text.ts'
 
 const BASE = 'https://dl.vndb.org/dump/'
 
@@ -12,6 +12,7 @@ const TABLES = [
   'vn',
   'vn_titles',
   'vn_extlinks',
+  'vn_relations',
   'extlinks',
   'releases',
   'releases_vn',
@@ -34,6 +35,12 @@ const FILES = [
 const BLOCK = 512
 
 const ROLE_WEIGHT: Record<string, number> = { primary: 1, main: 0.6, side: 0.2, appears: 0.05 }
+
+const STORY = new Set(['seq', 'preq', 'side', 'par'])
+
+const SERIES = 'ser'
+
+const LEAST_WORD = 3
 
 const CAST_ROLES: Record<string, Role> = { primary: 'lead', main: 'lead', side: 'support' }
 
@@ -314,6 +321,11 @@ function workNames(work: Work, titles: readonly Title[], alias: string): Name[] 
   return names
 }
 
+function shareWord(a: readonly string[], b: readonly string[]): boolean {
+  const pieces = a.flatMap((title) => Array.from({ length: title.length }, (_, at) => title.slice(at, at + LEAST_WORD)))
+  return pieces.some((piece) => piece.length === LEAST_WORD && b.some((title) => title.includes(piece)))
+}
+
 function yearOf(released: number): number | undefined {
   const year = Math.floor(released / 10_000)
   return year > 0 && year < 9999 ? year : undefined
@@ -429,6 +441,13 @@ export default {
       const [, lang = '', official, title = '', latin = ''] = row
       return { lang: interned(lang), official: official === 't', title, latin }
     })
+    const called = (vid: string) =>
+      (titles.get(num(vid)) ?? []).flatMap(({ title }) => (JAPANESE.test(title) ? [flat(title)] : []))
+    const related = await group(raw, 'vn_relations', ['id', 'vid', 'relation', 'official'], (row) => {
+      const [id = '', vid = '', relation = '', official] = row
+      const tied = STORY.has(relation) || (relation === SERIES && shareWord(called(id), called(vid)))
+      return official === 't' && tied ? ref('vndb', vid) : undefined
+    })
     const works = new Map<number, Work>()
     for await (const [vid, olang, votes, alias] of rows(raw, 'vn', ['id', 'olang', 'c_votecount', 'alias'])) {
       const id = num(vid)
@@ -436,6 +455,8 @@ export default {
       works.set(id, work)
       const entry = workEntry(id, work, titles.get(id) ?? [], alias, wikidata.get(id) ?? [])
       if ((youngest.get(id) ?? 0) >= 18) entry.adult = true
+      const others = related.get(id)
+      if (others) entry.related = others
       yield entry
     }
     yield* characters(raw, works)

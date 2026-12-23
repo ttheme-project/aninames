@@ -28,6 +28,13 @@ export class Union {
     return this.parent.has(key) ? this.items.get(this.find(key)) : undefined
   }
 
+  settle(key: string): boolean {
+    this.add(key)
+    const root = this.find(key)
+    if (!this.items.has(root)) this.items.set(root, key)
+    return this.items.get(root) === key
+  }
+
   find(key: string): string {
     let root = key
     for (let next = this.parent.get(root); next !== undefined && next !== root; next = this.parent.get(root)) {

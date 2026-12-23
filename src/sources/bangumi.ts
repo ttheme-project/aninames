@@ -89,6 +89,11 @@ interface Asset {
   digest?: string
 }
 
+interface Label {
+  name: string
+  count: number
+}
+
 interface Subject {
   id: number
   type: number
@@ -99,7 +104,7 @@ interface Subject {
   date?: string
   nsfw?: boolean
   series?: boolean
-  tags?: { name: string }[]
+  tags?: Label[]
   meta_tags?: string[]
   favorite?: Record<string, number>
 }
@@ -143,6 +148,8 @@ const ADVENTURE = /(?<![a-z])(?:adv|avg|vn)(?![a-z])|visual novel|视觉小说|�
 const SHARED = new Set([7, 8, 9, 11, 1011, 1012, 1013, 4007, 4008, 4009])
 
 const PREFIX = 4
+
+const LEAST_USERS = 3
 
 const ROLES = new Set([1, 2])
 
@@ -291,6 +298,11 @@ export function gameGenres(stated: readonly string[], tags: readonly string[]): 
   return out
 }
 
+export function labelsOf(tags: readonly Label[]): string[] {
+  const most = Math.max(0, ...tags.map(({ count }) => count))
+  return tags.flatMap(({ name, count }) => (count >= LEAST_USERS && count * 2 >= most ? [name] : []))
+}
+
 function workOf(subject: Subject, type: string, chinese: boolean): Entry {
   const found = fields(subject.infobox)
   const nameLang = originOf(subject.name, chinese)
@@ -308,6 +320,8 @@ function workOf(subject: Subject, type: string, chinese: boolean): Entry {
   }
   const refs = [...refsOf(found, '链接', /vndb\.org\/(v\d+)/), ...steamOf(found)]
   if (refs.length > 0) entry.refs = refs
+  const labels = labelsOf(subject.tags ?? [])
+  if (labels.length > 0) entry.labels = labels
   if (subject.nsfw) entry.adult = true
   const year = Number(subject.date?.slice(0, 4))
   if (year > 0) entry.year = year

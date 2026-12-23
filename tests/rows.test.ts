@@ -72,6 +72,55 @@ test('a work carries the first of its family and a character the families of its
   }
 })
 
+test('a franchise is found by its own name or a word of it first but not by the start of one, lifts the works under it, and vouches for the characters in them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aninames-'))
+  try {
+    const db = fixture(dir)
+    const add = (id: string, text: string, medium: string | null) => {
+      db.run('INSERT INTO entities (id, kind, medium, type) VALUES (?, ?, ?, NULL)', [id, 'work', medium])
+      const { lastInsertRowid: name } = db.run(
+        "INSERT INTO names (entity, ekind, text, lang, kind, source, flat, latin, variant, support) VALUES (?, 'work', ?, 'en', 'main', 'danbooru', ?, ?, 0, 1)",
+        [id, text, flat(text), latinKey(text)],
+      )
+      for (const part of partsOf(text))
+        db.run('INSERT INTO parts (name, entity, part) VALUES (?, ?, ?)', [name, id, part])
+    }
+    add('w/danbooru:harbor', 'Old Harbor', null)
+    add('w/x:7', 'Harbor Arcade', 'game')
+    add('w/x:8', 'Night at the Harbor', 'game')
+    add('w/x:9', 'Lantern', 'manga')
+    add('w/danbooru:lanternfest', 'Lanternfest', null)
+    add('w/x:10', 'Night Watch', 'manga')
+    db.run("INSERT INTO refs (entity, ref, rank, tier, own) VALUES ('w/danbooru:harbor', 'danbooru:harbor', 900, 0, 1)")
+    db.run(
+      "INSERT INTO ranks (entity, rank) VALUES ('w/danbooru:harbor', 0.8), ('w/x:7', 0.8), ('w/x:8', 0.7), ('w/danbooru:lanternfest', 0.95), ('w/x:9', 0.4)",
+    )
+    db.run(
+      "INSERT INTO lineage (entity, tag, depth) VALUES ('w/x:7', 'harbor', 0), ('w/x:8', 'harbor', 0), ('w/x:3', 'harbor', 0), ('w/x:10', 'lanternfest', 0)",
+    )
+    const { eid, kin } = contextOf(new Map([['unlicensed', db]]))
+    const at = (id: string) => eid.get(id) as number
+    expect(kin.get(at('w/danbooru:harbor'))).toEqual([at('w/danbooru:harbor'), at('w/x:3'), at('w/x:7'), at('w/x:8')])
+    expect(kin.get(at('w/x:7'))).toBeUndefined()
+    db.close()
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    await chunk(dir)
+    log.mockRestore()
+    const names = new Names(fileSource(join(dir, 'site')))
+    const found = await names.search('harbor', { kind: 'work' })
+    expect(found.map((card) => card.id)).toEqual(['w/danbooru:harbor', 'w/x:7', 'w/x:8'])
+    expect(found.map((card) => card.lineage)).toEqual([[], ['harbor'], ['harbor']])
+    const lanterns = await names.search('lantern', { kind: 'work' })
+    expect(lanterns.map((card) => card.id)).toEqual(['w/x:9', 'w/danbooru:lanternfest'])
+    const [pip] = await names.search('pip harbor', { kind: 'character' })
+    expect(pip?.id).toBe('c/x:2')
+    const works = await names.tagged('harbor', { kind: 'work' })
+    expect(works.map((card) => card.id)).toEqual(['w/danbooru:harbor', 'w/x:7', 'w/x:8', 'w/x:3'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 const TITLES = [
   'Starfall',
   'Starfall Encore',

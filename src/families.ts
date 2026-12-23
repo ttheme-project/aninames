@@ -1,10 +1,14 @@
 import type { Staged } from './build.ts'
-import { tiesOf } from './graph.ts'
+import { type Copyrights, qualifierOwners } from './copyrights.ts'
+import { crossoversOf, gatheringsOf, joinedParts, tiesOf, withoutGatherings } from './graph.ts'
+import { formsOf, inside, linesOf, outward, standing, type Ties, turned } from './lineage.ts'
 import type { Nature } from './model.ts'
-import { flat, japanese, qualifiers, titleKey, titleWords } from './text.ts'
+import { flat, japanese, open, qualifiers, titleKey, titleWords } from './text.ts'
 import { node, type Union } from './union.ts'
 
 const BANGUMI = 'bangumi'
+
+const TAG = 'danbooru:'
 
 const HUB = 200
 
@@ -14,35 +18,59 @@ const MARKS = /[∀√∞≡≠≒∽∇∴]/gu
 
 const LEAST_LETTERS = 5
 
+const LEAST_NAME = 2
+
+const LEAST_WITHIN = 3
+
+const NUMBERED = /^(?:\d|[ivx]+(?![a-z]))/
+
+const SET_OFF = /^[\p{L}\p{N}]+\s*[:：~～〜–—-]/u
+
 const MOST_STARTING = 100
 
-const DOMINANT = 10
+const MANY_STARTING = 20
 
-const OPEN_QUALIFIERS = new Set(['series', 'franchise'])
+const DOMINANT = 10
 
 const NEAREST_HOPS = 2
 
 export const MOST_GROUP = 60
 
-const INHERITED = 2
+export const INHERITED = 2
 
 export interface Family {
   works: string[]
   head: string | undefined
   reached: Set<string>
+  loose: string[]
+  parts: string[]
+  sure: boolean
 }
 
 export interface WorkGraph {
   links: Map<string, Set<string>>
+  gathered: ReadonlySet<string>
+  crossed: ReadonlySet<string>
+  kin: Ties
   titles: Map<string, Set<string>>
   families: Map<string, Family>
   named: Map<string, string[]>
   years: Map<string, number>
+  collected: Map<string, number>
+  spoken: Map<string, Set<string>>
   natures: Map<string, Nature>
+  tied: (a: string, b: string) => boolean
+  above: Ties
+  below: Ties
+  forms: Ties
 }
 
 export function titleName(text: string): string {
   return `${flat(text)}${text.match(MARKS)?.join('') ?? ''}`
+}
+
+export function tagTitle(ref: string): string {
+  return flat(qualifiers(ref.slice(TAG.length).replace(/_/g, ' ')).base)
 }
 
 export function groupsOf(nodes: readonly string[], tied: (a: string, b: string) => boolean): string[][] {
@@ -133,6 +161,7 @@ export function workGraph(
   staged: readonly Staged[],
   titles: Map<string, Set<string>>,
   names: ReadonlyMap<string, ReadonlySet<string>>,
+  copyrights: Copyrights,
 ): WorkGraph {
   const workRoot = (ref: string) => {
     const key = node('work', ref)
@@ -142,6 +171,10 @@ export function workGraph(
   const cast = new Map<string, Set<string>>()
   const casts = new Map<string, Set<string>>()
   const years = new Map<string, number>()
+  const collected = new Map<string, number>()
+  const spoken = new Map<string, Set<string>>()
+  const labels = new Map<string, Set<string>>()
+  const joined = new Map<string, string[][]>()
   for (const { source, entry } of staged) {
     if (entry.attach || !entry.kind) continue
     if (entry.kind === 'work') {
@@ -149,13 +182,18 @@ export function workGraph(
       if (!union.anchored(at)) continue
       const root = union.find(at)
       if (entry.year) years.set(root, Math.min(years.get(root) ?? Number.POSITIVE_INFINITY, entry.year))
-      if (source !== BANGUMI) continue
       for (const other of tiesOf(entry)) {
         const there = workRoot(other)
-        if (!there || there === root) continue
+        if (!there || there === root || !union.anchored(there)) continue
         remember(links, root, there)
         remember(links, there, root)
       }
+      if (source !== BANGUMI) continue
+      collected.set(root, entry.rank ?? 0)
+      spoken.set(root, new Set(entry.names.map((name) => titleName(name.text))))
+      labels.set(root, new Set(entry.labels?.map(flat)))
+      const parts = entry.names.map((name) => joinedParts(name.text)).filter((each) => each.length > 0)
+      if (parts.length > 0) joined.set(root, parts)
     } else if (source === BANGUMI) {
       const person = union.find(node('character', entry.id))
       for (const work of entry.works ?? []) {
@@ -178,10 +216,23 @@ export function workGraph(
   const named = new Map<string, string[]>()
   const natures = new Map<string, Nature>()
   for (const { entry } of staged) if (entry.nature) natures.set(entry.id, entry.nature)
+  const called = new Map(
+    staged.flatMap(({ entry }) =>
+      entry.family ? [[entry.id.slice(TAG.length), (entry.link ?? []).map(flat)] as const] : [],
+    ),
+  )
+  const ownerOf = qualifierOwners(called.keys(), copyrights)
+  const saysSo = (root: string, owner: string) =>
+    (called.get(owner) ?? []).some(
+      (name) =>
+        labels.get(root)?.has(name) ||
+        (name.length >= (japanese(name) ? LEAST_WITHIN : LEAST_LETTERS) &&
+          [...(spoken.get(root) ?? [])].some((title) => title.includes(name))),
+    )
   for (const { entry } of staged) {
     if (!entry.family) continue
-    if (natures.has(entry.id)) {
-      families.set(entry.id, { works: [], head: undefined, reached: new Set() })
+    if (workless({ natures }, entry.id)) {
+      families.set(entry.id, { works: [], head: undefined, reached: new Set(), loose: [], parts: [], sure: false })
       continue
     }
     const anchors = new Set<string>()
@@ -195,16 +246,98 @@ export function workGraph(
         if ([...anchors].some((anchor) => links.get(anchor)?.has(root))) candidates.add(root)
       }
     }
-    const main = entry.names.filter((name) => name.kind === 'main').flatMap((name) => [...titledBy(name.text)])
+    const owner = ownerOf(entry.id.slice(TAG.length))
+    const fits = (root: string) => !owner || anchors.has(root) || saysSo(root, owner)
+    for (const root of candidates) if (!fits(root)) candidates.delete(root)
+    const main = entry.names
+      .filter((name) => name.kind === 'main')
+      .flatMap((name) => [...titledBy(name.text)].filter(fits))
     if (main.length > 0) named.set(entry.id, main)
     const works = familyOf(groupsOf([...candidates], tied), anchors, new Set(main))
-    const year = (root: string) => years.get(root) ?? Number.POSITIVE_INFINITY
-    const head =
-      works.find((root) => anchors.has(root)) ??
-      works.toSorted((a, b) => year(a) - year(b) || (a < b ? -1 : a > b ? 1 : 0))[0]
-    families.set(entry.id, { works, head, reached: closure(links, works) })
+    const head = works.find((root) => anchors.has(root)) ?? firstOf(works, years, collected)
+    families.set(entry.id, { works, head, reached: new Set(), loose: [], parts: [], sure: anchors.size > 0 })
   }
-  return { links, titles, families, named, years, natures }
+  const gathered = gatheringsOf(links, spoken)
+  const crossed = crossoversOf(links, spoken, joined)
+  const kin = kinOf({ links, spoken, gathered, crossed }, new Set([...families.values()].flatMap(({ works }) => works)))
+  for (const family of families.values()) family.reached = closure(kin, family.works)
+  const above = linesOf(staged, copyrights)
+  const below = turned(above)
+  const forms = formsOf(staged)
+  return {
+    links,
+    gathered,
+    crossed,
+    kin,
+    titles,
+    families,
+    named,
+    years,
+    collected,
+    spoken,
+    natures,
+    tied,
+    above,
+    below,
+    forms,
+  }
+}
+
+export function kinOf(
+  { links, spoken, gathered, crossed }: Pick<WorkGraph, 'links' | 'spoken' | 'gathered' | 'crossed'>,
+  known: ReadonlySet<string>,
+): Map<string, Set<string>> {
+  return withoutGatherings(links, spoken, gathered.difference(known), crossed)
+}
+
+function firstOf(
+  works: readonly string[],
+  years: ReadonlyMap<string, number>,
+  collected: ReadonlyMap<string, number>,
+): string | undefined {
+  const year = (work: string) => years.get(work) ?? Number.POSITIVE_INFINITY
+  const most = (work: string) => collected.get(work) ?? 0
+  return works.toSorted((a, b) => year(a) - year(b) || most(b) - most(a) || (a < b ? -1 : a > b ? 1 : 0))[0]
+}
+
+export function workless({ natures }: Pick<WorkGraph, 'natures'>, id: string): boolean {
+  return natures.has(id) && natures.get(id) !== 'franchise'
+}
+
+export function worksBelow({ below, families }: WorkGraph, id: string): string[] {
+  return [...new Set(outward(below, id.slice(TAG.length)).flatMap((tag) => families.get(`${TAG}${tag}`)?.works ?? []))]
+}
+
+export function settleFamilies(graph: WorkGraph, staged: readonly Staged[]): number {
+  const year = (work: string) => graph.years.get(work) ?? Number.POSITIVE_INFINITY
+  const collected = (work: string) => graph.collected.get(work) ?? 0
+  const settled: [Family, string[], string[]][] = []
+  for (const { entry } of staged) {
+    const family = entry.family && graph.families.get(entry.id)
+    if (!family || family.sure || family.works.length === 0) continue
+    const below = worksBelow(graph, entry.id)
+    if (below.length === 0) continue
+    const { quals } = qualifiers(entry.id)
+    const series = graph.natures.has(entry.id) || quals.some(open)
+    const first = Math.min(...below.map(year))
+    const began = (work: string) => series && Number.isFinite(year(work)) && year(work) <= first
+    const works = family.works.filter(
+      (work) => began(work) || below.some((other) => other === work || graph.tied(work, other)),
+    )
+    const names = new Set((entry.link ?? []).map(titleName))
+    const called = works.filter((work) => [...(graph.spoken.get(work) ?? [])].some((name) => names.has(name)))
+    const narrower = outward(graph.below, entry.id.slice(TAG.length)).map((tag) => `${TAG}${tag}`)
+    const others = narrower.filter((tag) => tagTitle(tag) !== tagTitle(entry.id))
+    const lent = new Set(others.flatMap((tag) => graph.families.get(tag)?.works ?? []))
+    const own = series ? [] : standing({ works: called, below, lent }, year, collected)
+    settled.push([family, own, works.filter((work) => !own.includes(work))])
+  }
+  for (const [family, own, loose] of settled) {
+    family.works = own
+    family.loose = loose
+    if (!own.includes(family.head ?? '')) family.head = firstOf(own, graph.years, graph.collected)
+  }
+  return settled.filter(([, own]) => own.length === 0).length
 }
 
 export function startsWith(title: readonly string[], words: readonly string[]): boolean {
@@ -217,7 +350,7 @@ export function dominantOf(ranks: ReadonlyMap<string, number>): string[] {
 }
 
 export function attachByTitleStart(union: Union, staged: readonly Staged[], graph: WorkGraph): number {
-  const starts = new Map<string, { words: string[]; root: string; rank: number }[]>()
+  const starts = new Map<string, { words: string[]; root: string; rank: number; apart: boolean }[]>()
   for (const { source, entry } of staged) {
     if (source !== BANGUMI || entry.attach || entry.kind !== 'work') continue
     const at = node('work', entry.id)
@@ -229,30 +362,36 @@ export function attachByTitleStart(union: Union, staged: readonly Staged[], grap
       const first = words[0]
       if (!first) continue
       const list = starts.get(first)
-      const title = { words, root, rank: entry.rank ?? 0 }
+      const title = { words, root, rank: entry.rank ?? 0, apart: SET_OFF.test(name.text) }
       if (list) list.push(title)
       else starts.set(first, [title])
     }
   }
   let attached = 0
   for (const { entry } of staged) {
-    if (!entry.family || graph.natures.has(entry.id)) continue
+    if (!entry.family || workless(graph, entry.id)) continue
     const family = graph.families.get(entry.id)
-    if (!family || family.works.length > 0) continue
+    if (!family || family.works.length > 0 || worksBelow(graph, entry.id).length > 0) continue
     const { base, quals } = qualifiers(entry.id.slice(entry.id.indexOf(':') + 1).replace(/_/g, ' '))
-    if (!quals.every((qual) => OPEN_QUALIFIERS.has(qual))) continue
+    if (!quals.every(open)) continue
     const words = titleWords(base)
     if (words.join('').length < LEAST_LETTERS) continue
     const found = new Map<string, number>()
+    const apart = new Set<string>()
     for (const title of starts.get(words[0] ?? '') ?? []) {
-      if (startsWith(title.words, words)) found.set(title.root, Math.max(found.get(title.root) ?? 0, title.rank))
+      if (!startsWith(title.words, words)) continue
+      found.set(title.root, Math.max(found.get(title.root) ?? 0, title.rank))
+      if (title.apart) apart.add(title.root)
     }
     if (found.size === 0 || found.size > MOST_STARTING) continue
-    const works = dominantOf(found)
+    const leading = dominantOf(found)
+    const plain = quals.length === 0 || words.length > 1 || leading.length >= MANY_STARTING
+    const works = plain || groupsOf(leading, graph.tied).length === 1 ? leading : leading.filter((at) => apart.has(at))
+    if (works.length === 0) continue
     const year = (root: string) => graph.years.get(root) ?? Number.POSITIVE_INFINITY
     family.works = works
     family.head = works.toSorted((a, b) => year(a) - year(b))[0]
-    for (const work of closure(graph.links, works)) family.reached.add(work)
+    for (const work of closure(graph.kin, works)) family.reached.add(work)
     attached++
   }
   return attached
@@ -264,6 +403,9 @@ export interface KeyedWork {
   rank: number
   tag: string | undefined
   posts: number
+  under?: string | undefined
+  wide?: string | undefined
+  hints?: readonly string[]
 }
 
 export interface FamilyKey {
@@ -271,42 +413,74 @@ export interface FamilyKey {
   tier: number
 }
 
-function nearestTag(
-  root: string,
-  works: ReadonlyMap<string, KeyedWork>,
-  links: ReadonlyMap<string, ReadonlySet<string>>,
-): string | undefined {
+function* nearby(links: Ties, root: string): Generator<string[]> {
   const seen = new Set([root])
   let frontier = [root]
   for (let hop = 0; hop < NEAREST_HOPS; hop++) {
-    const next: string[] = []
-    for (const at of frontier) {
-      for (const other of links.get(at) ?? []) {
-        if (seen.has(other)) continue
-        seen.add(other)
-        next.push(other)
-      }
-    }
+    const next = new Set(frontier.flatMap((at) => [...(links.get(at) ?? [])]))
+    frontier = [...next].filter((at) => !seen.has(at))
+    for (const at of frontier) seen.add(at)
+    yield frontier
+  }
+}
+
+function nearestTag(root: string, works: ReadonlyMap<string, KeyedWork>, links: Ties, above: Ties): string | undefined {
+  for (const next of nearby(links, root)) {
     const tagged = next.flatMap((at) => {
       const work = works.get(at)
-      return work?.tag ? [work] : []
+      const tag = work?.tag ?? work?.under ?? work?.wide
+      return work && tag ? [{ tag, posts: work.posts }] : []
     })
-    const [best] = tagged.sort((a, b) => b.posts - a.posts || ((a.tag ?? '') < (b.tag ?? '') ? -1 : 1))
-    if (best) return best.tag
-    frontier = next
+    const [best] = tagged.sort((a, b) => b.posts - a.posts || (a.tag < b.tag ? -1 : 1))
+    if (best) return inside(outward(above, best.tag)[0] ?? best.tag, works.get(root)?.hints ?? [], above)
   }
   return undefined
+}
+
+export function namedNearby(
+  works: ReadonlyMap<string, KeyedWork>,
+  links: Ties,
+  names: Ties,
+  above: Ties,
+): (root: string, title: string) => string[] {
+  const series = new Set(turned(above).keys())
+  const known = (tag: string) => [...(names.get(tag) ?? [])]
+  const ownNames = (tag: string) => {
+    const broader = new Set(outward(above, tag).flatMap(known))
+    return known(tag).filter((name) => name.length >= LEAST_NAME && !broader.has(name))
+  }
+  const holds = (title: string, name: string, tag: string) => {
+    for (let at = title.indexOf(name); at >= 0; at = title.indexOf(name, at + 1)) {
+      if (series.has(tag) || !NUMBERED.test(title.slice(at + name.length))) return true
+    }
+    return false
+  }
+  return (root, title) => {
+    const tags = [...nearby(links, root)].flat().flatMap((at) => works.get(at)?.tag ?? [])
+    const text = flat(title)
+    return [...new Set(tags.flatMap((tag) => [tag, ...outward(above, tag)]))]
+      .map((tag) => ({
+        tag,
+        length: Math.max(0, ...ownNames(tag).flatMap((name) => (holds(text, name, tag) ? name.length : []))),
+      }))
+      .filter(({ length }) => length > 0)
+      .sort((a, b) => b.length - a.length || (a.tag < b.tag ? -1 : 1))
+      .map(({ tag }) => tag)
+  }
 }
 
 export function familyKeysOf(
   works: ReadonlyMap<string, KeyedWork>,
   links: ReadonlyMap<string, ReadonlySet<string>>,
+  above: Ties = new Map(),
 ): Map<string, FamilyKey> {
   const out = new Map<string, FamilyKey>()
   const free = new Set<string>()
   for (const [root, work] of works) {
     if (work.tag) continue
-    const tag = nearestTag(root, works, links)
+    const near = work.under ?? nearestTag(root, works, links, above)
+    const fits = near && (near === work.wide || outward(above, near).includes(work.wide ?? ''))
+    const tag = work.under || fits ? near : (work.wide ?? near)
     if (tag) out.set(root, { key: tag, tier: INHERITED })
     else free.add(root)
   }

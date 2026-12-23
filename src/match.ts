@@ -34,6 +34,12 @@ export function ownMatch(how: string | undefined): boolean {
   return how !== undefined && !how.startsWith('family(') && !LOOSE.has(how)
 }
 
+const FRANCHISE = 12
+
+export function franchisePrior(how: string): number {
+  return ownMatch(how.replace(/^layout\((.*)\)$/, '$1')) ? FRANCHISE : 0
+}
+
 export function isBook(medium: string | null | undefined): boolean {
   return PRINTED.has(medium ?? '')
 }

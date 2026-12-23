@@ -29,6 +29,7 @@ export const CHARACTER = 1
 export const MAIN = 2
 export const ADULT = 4
 export const BOOK = 128
+export const FRANCHISE = 256
 export const KIN_WIDTH = 8
 
 export function present(layer: Layer): number {
@@ -40,7 +41,7 @@ export function kinKey(family: number): string {
 }
 
 export function layersOf(flags: number): number {
-  return flags & ~(CHARACTER | MAIN | ADULT | BOOK)
+  return flags & ~(CHARACTER | MAIN | ADULT | BOOK | FRANCHISE)
 }
 
 export const GENERATION_LENGTH = 12
@@ -243,6 +244,7 @@ export interface EntityRow {
   genres: string[]
   nature: string | null
   family: string | null
+  lineage: string[]
 }
 
 const isInt = (value: unknown): value is number => Number.isSafeInteger(value)
@@ -325,6 +327,7 @@ function entityRow(value: unknown): EntityRow | undefined {
     rawGenres = [],
     nature = null,
     family = null,
+    rawLineage = [],
   ] = value
   if (!isCount(eid) || typeof id !== 'string') return undefined
   const kind: Kind | undefined = id.startsWith('w/') ? 'work' : id.startsWith('c/') ? 'character' : undefined
@@ -337,7 +340,9 @@ function entityRow(value: unknown): EntityRow | undefined {
   const origin = list(rawOrigin, countryOf)
   const copyrights = list(rawCopyrights, wordOf)
   const genres = list(rawGenres, wordOf)
-  if (!names || !danbooru || !works || !reach || !refs || !origin || !copyrights || !genres) return undefined
+  const lineage = list(rawLineage, wordOf)
+  if (!names || !danbooru || !works || !reach || !refs || !origin || !copyrights || !genres || !lineage)
+    return undefined
   if (home !== null && typeof home !== 'string') return undefined
   if ((year !== null && !isCount(year)) || (medium !== null && typeof medium !== 'string')) return undefined
   if ((nature !== null && typeof nature !== 'string') || (family !== null && typeof family !== 'string'))
@@ -363,6 +368,7 @@ function entityRow(value: unknown): EntityRow | undefined {
     genres,
     nature,
     family,
+    lineage,
   }
 }
 

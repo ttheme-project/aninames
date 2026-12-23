@@ -33,6 +33,7 @@ export interface Found {
   genres: string[]
   nature: string | null
   family: string | null
+  lineage: string[]
   score: number
   match: Match | null
   adult: boolean
@@ -159,6 +160,7 @@ function card(rows: EntityRow[], score: number, adult: boolean, match: Match | n
     genres: [...new Set(rows.flatMap((row) => row.genres))],
     nature: rows.find((row) => row.nature !== null)?.nature ?? null,
     family: rows.find((row) => row.family !== null)?.family ?? null,
+    lineage: [...new Set(rows.flatMap((row) => row.lineage))],
     score,
     match,
     adult,

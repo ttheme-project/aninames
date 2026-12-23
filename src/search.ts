@@ -178,6 +178,12 @@ export class Index implements Reader {
     return this.union<{ tag: string }>('SELECT tag FROM copyrights WHERE entity = ?', id).map((row) => row.tag)
   }
 
+  lineage(id: string): string[] {
+    return this.union<{ tag: string }>('SELECT tag FROM lineage WHERE entity = ? ORDER BY depth', id).map(
+      (row) => row.tag,
+    )
+  }
+
   home(id: string): string | undefined {
     return this.union<{ tag: string }>('SELECT tag FROM homes WHERE entity = ?', id).at(-1)?.tag
   }

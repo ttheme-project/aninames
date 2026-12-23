@@ -324,6 +324,12 @@ export function partKey(token: string): string {
   return /^[a-z0-9]+$/.test(key) ? latinKey(token).replace(/\s+/g, '') : key
 }
 
+const OPEN_QUALIFIERS = new Set(['series', 'franchise'])
+
+export function open(qual: string): boolean {
+  return OPEN_QUALIFIERS.has(qual)
+}
+
 export function qualifiers(text: string): { base: string; quals: string[] } {
   const quals: string[] = []
   const base = text

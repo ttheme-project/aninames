@@ -26,12 +26,14 @@ function labelOf(entry: Entry): string {
 
 export async function snapshotOf(tree: string, watch: readonly string[] = []): Promise<Snapshot> {
   const { readAll } = (await import(join(tree, 'src', 'build.ts'))) as typeof import('./build.ts')
-  const { readCopyrights } = (await import(join(tree, 'src', 'copyrights.ts'))) as typeof import('./copyrights.ts')
+  const counts = (await import(join(tree, 'src', 'copyrights.ts'))) as typeof import('./copyrights.ts')
   const spine = (await import(join(tree, 'src', 'spine.ts'))) as typeof import('./spine.ts')
   const { node } = (await import(join(tree, 'src', 'union.ts'))) as typeof import('./union.ts')
   const { all } = await readAll()
   const trace = typeof spine.Trace === 'function' ? new spine.Trace(watch) : undefined
-  const { union } = spine.link(all, false, await readCopyrights(), trace)
+  const drawn = await counts.readCopyrights()
+  const copyrights = typeof counts.renamed === 'function' ? counts.renamed(drawn, all) : drawn
+  const { union } = spine.link(all, false, copyrights, trace)
   const rows: Row[] = []
   const seen = new Set<string>()
   const spineEntries = new Map<string, Entry>()

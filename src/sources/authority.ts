@@ -13,6 +13,7 @@ function workEntry(work: AuthorityWork): Entry {
     kind: 'work',
     attach: true,
     ...(work.danbooru ? { refs: [ref('danbooru', work.danbooru)] } : {}),
+    ...(work.works ? { parts: work.works.map((id) => ref('bangumi', id)) } : {}),
     names: [
       { text: work.name, kind: 'official' },
       ...(work.native ? [{ text: work.native, kind: 'official' } satisfies Name] : []),

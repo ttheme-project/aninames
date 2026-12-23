@@ -4,13 +4,25 @@ import { join } from 'node:path'
 import { FORMAT, manifestPaths, readManifest } from './client/format.ts'
 import { decode, Names } from './client/names.ts'
 import { fileSource, httpSource, type Source } from './client/source.ts'
+import { lineages } from './eval.ts'
 import { LAYERS, SPINE } from './model.ts'
 import { dated } from './pack.ts'
 import { FROZEN, type Frozen, forms, workOf } from './probe.ts'
 import { Index } from './search.ts'
 import { pick } from './sources/index.ts'
 
-const TABLES = ['entities', 'names', 'refs', 'works', 'related', 'homes', 'copyrights', 'ranks', 'adults'] as const
+const TABLES = [
+  'entities',
+  'names',
+  'refs',
+  'lineage',
+  'works',
+  'related',
+  'homes',
+  'copyrights',
+  'ranks',
+  'adults',
+] as const
 
 const MOST_LOST = 0.1
 
@@ -21,6 +33,8 @@ const LEAST_TAGS = 0.95
 const MOST_WRONG_HOMES = 5
 
 const LEAST_RIGHT_HOMES = 130
+
+const LEAST_LINEAGES = 0.9
 
 const LEADS_READ = 60
 
@@ -125,6 +139,10 @@ export async function brokenRules(dir: string): Promise<string[]> {
     'SELECT count(*) AS n FROM main.related r WHERE NOT EXISTS (SELECT 1 FROM main.related s WHERE s.work = r.other AND s.other = r.work)',
   )
   check(
+    'entities are under a tag of their own',
+    "SELECT count(*) AS n FROM main.lineage l JOIN main.refs r ON r.entity = l.entity AND r.ref = 'danbooru:' || l.tag",
+  )
+  check(
     'works or ties name no entity',
     `SELECT (SELECT count(*) FROM main.works WHERE work NOT IN (SELECT id FROM main.entities))
      + (SELECT count(*) FROM main.related WHERE work NOT IN (SELECT id FROM main.entities) OR other NOT IN (SELECT id FROM main.entities)) AS n`,
@@ -153,6 +171,7 @@ async function lostTags(dir: string): Promise<string[]> {
     if (id && (home === want || index.copyrights(id).includes(want))) right++
     else if (home) wrong++
   }
+  const { total, misses } = await lineages(index)
   index.close()
   return [
     ...(lost.length > tags.length * (1 - LEAST_TAGS)
@@ -160,6 +179,9 @@ async function lostTags(dir: string): Promise<string[]> {
       : []),
     ...(wrong > MOST_WRONG_HOMES ? [`${wrong} of ttheme's homes are wrong`] : []),
     ...(right < LEAST_RIGHT_HOMES ? [`only ${right} of ttheme's homes are right`] : []),
+    ...(misses.length > total * (1 - LEAST_LINEAGES)
+      ? [`${misses.length} of ${total} checks of the franchises fail: ${misses.slice(0, 5).join('; ')}`]
+      : []),
   ]
 }
 

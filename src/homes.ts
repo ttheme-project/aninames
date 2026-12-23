@@ -6,7 +6,13 @@ const WEIGHTS = [3, 2, 1]
 
 const UNKNOWN = 2
 
-const HEAD = 3
+const OF_A_WORK = 3
+
+const OF_A_FRANCHISE = 10
+
+const LEAST_LEADS = 6
+
+const KNOWN = 0.02
 
 export interface Appearance {
   weight: number
@@ -71,14 +77,36 @@ export function tierOf(
   roles: ReadonlyMap<string, number>,
   size: (work: string) => number | undefined,
   head: number,
+  franchise = false,
 ): number {
+  const least = head / (franchise ? OF_A_FRANCHISE : OF_A_WORK)
   let best = ROLES.length - 1
   for (const [work, role] of roles) {
     const count = size(work)
     if (count === undefined) continue
-    best = Math.min(best, role === 0 && count * HEAD < head ? 1 : role)
+    best = Math.min(best, role === 0 && count < least ? 1 : role)
   }
   return best
+}
+
+export interface Spot {
+  tag: string
+  own: number
+  line: number
+  posts: number
+}
+
+export function settledTiers(spots: readonly Spot[]): (spot: Spot) => number {
+  const most = new Map<string, number>()
+  for (const { tag, posts } of spots) most.set(tag, Math.max(most.get(tag) ?? 0, posts))
+  const best = ({ tag, own, line, posts }: Spot) => (posts >= KNOWN * (most.get(tag) ?? 0) ? Math.min(own, line) : own)
+  const led = (tierIn: (spot: Spot) => number) => {
+    const counts = new Map<string, number>()
+    for (const spot of spots) if (tierIn(spot) === 0) counts.set(spot.tag, (counts.get(spot.tag) ?? 0) + 1)
+    return (tag: string) => counts.get(tag) ?? 0
+  }
+  const [alone, together] = [led(({ own }) => own), led(best)]
+  return (spot) => (alone(spot.tag) > 0 || together(spot.tag) >= LEAST_LEADS ? best(spot) : spot.own)
 }
 
 export function learnedOf(votes: ReadonlyMap<string, ReadonlyMap<string, number>>): Map<string, string> {

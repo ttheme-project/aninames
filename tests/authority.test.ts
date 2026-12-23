@@ -69,6 +69,15 @@ test('the works hold together: one tag, one subject', () => {
   ).toEqual(['briarwood-rocks/aria: danbooru "aria_(lumen)" is lumen-song/aria already'])
 })
 
+test('a work names the Bangumi works under its tag that no rule puts there, and needs the tag for it', () => {
+  const lumen = readWork('lumen-song.toml', 'name = "Lumen Song"\ndanbooru = "lumen_song"\nworks = [123, 45]')
+  expect(lumen.works).toEqual([123, 45])
+  expect(authorityProblems([lumen])).toEqual([])
+  const bare = readWork('lumen-song.toml', 'name = "Lumen Song"\nworks = [123]')
+  expect(authorityProblems([bare])).toEqual(['lumen-song: works needs a danbooru tag to go under'])
+  expect(() => readWork('lumen-song.toml', 'name = "Lumen Song"\nworks = ["w/bangumi:1"]')).toThrow('works[0]')
+})
+
 test('a character with a tag takes its full name, and another work must exist', () => {
   expect(
     authorityProblems([work('lumen-song', { characters: [{ id: 'aria', danbooru: 'aria_star', also: ['nowhere'] }] })]),

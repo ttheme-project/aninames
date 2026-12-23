@@ -6,6 +6,7 @@ Works and characters someone has read and agreed on. `works/<work>.toml` holds o
 name = "Lumen Song"              # as lists show it
 native = "ルーメンの歌"            # its title in the original language
 danbooru = "lumen_song"          # its copyright tag, if it has one
+works = [123]                    # Bangumi works under that tag which no rule puts there
 lead = "lumen-song/aria"         # who the work is known by
 
 [art]                            # the work's picture; what is left out is found through the index

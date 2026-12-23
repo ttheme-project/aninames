@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Staged } from '../src/build.ts'
-import { apart, type Copyrights, closestWork, type Drawn, drawnOf, ownersOf } from '../src/copyrights.ts'
+import { apart, type Copyrights, closestWork, type Drawn, drawnOf, ownersOf, renamed } from '../src/copyrights.ts'
 import type { Ref } from '../src/model.ts'
 import { link } from '../src/spine.ts'
 import { node } from '../src/union.ts'
@@ -31,7 +31,7 @@ test('a few posts that are mostly another work do not place a character', () => 
 
 test('the first tag with counts speaks for a character', () => {
   const pip = drawn(10, ['starfall', 10])
-  const copyrights: Copyrights = { characters: new Map([['pip', pip]]), sizes: new Map() }
+  const copyrights: Copyrights = { characters: new Map([['pip', pip]]), sizes: new Map(), within: new Map() }
 
   expect(drawnOf(['pip_(cosplay)', 'pip'], copyrights)).toBe(pip)
   expect(drawnOf(['nobody'], copyrights)).toBeUndefined()
@@ -68,6 +68,7 @@ test('a tag drawn in other works stays off a character the larger tag already re
       ['nell_(tidewater)', drawn(40, ['tidewater', 40])],
     ]),
     sizes: new Map(),
+    within: new Map(),
   }
 
   const { union } = link(
@@ -114,6 +115,7 @@ test('a one-word tag takes the only character of that name in the works its post
   const copyrights: Copyrights = {
     characters: new Map([['rin_(moon_harbor)', drawn(100, ['moon_harbor', 100])]]),
     sizes: new Map(),
+    within: new Map(),
   }
   const { union } = link(
     [
@@ -139,6 +141,7 @@ test('a costume tag joins the character of its plain tag, unless its own name is
       ['pip_(storm)_(moon_harbor)', drawn(40, ['moon_harbor', 40])],
     ]),
     sizes: new Map(),
+    within: new Map(),
   }
   const { union } = link(
     [
@@ -162,6 +165,27 @@ test('a costume tag joins the character of its plain tag, unless its own name is
   )
 })
 
+test('a tag joins the character danbooru says it is a form of, whatever its words, unless its name is another’s', () => {
+  const form = (id: Ref, base: Ref, ...names: string[]): Staged => {
+    const plain = tag(id, ...names)
+    return { ...plain, entry: { ...plain.entry, within: [base] } }
+  }
+  const { union } = link([
+    work('bangumi:1', '月の港'),
+    person('bangumi:10', 'ピップ・ハーバー', ['bangumi:1']),
+    person('bangumi:11', '雪のピップ・ハーバー', ['bangumi:1']),
+    tag('danbooru:pip', 'ピップ・ハーバー'),
+    form('danbooru:racing_pip', 'danbooru:pip', 'レーシングピップ'),
+    form('danbooru:racing_pip_2020', 'danbooru:racing_pip'),
+    form('danbooru:snow_pip', 'danbooru:pip', '雪のピップ・ハーバー'),
+  ])
+  const at = (id: Ref) => union.anchorOf(node('character', id))
+
+  expect(at('danbooru:racing_pip')).toBe('character|bangumi:10')
+  expect(at('danbooru:racing_pip_2020')).toBe('character|bangumi:10')
+  expect(at('danbooru:snow_pip')).toBe('character|bangumi:11')
+})
+
 test('a franchise tag no title places goes to the earliest work its name is in and its characters appear in', () => {
   const shared = (name: string) => ({ posts: 100, works: [[name, 100]] as [string, number][] })
   const copyrights: Copyrights = {
@@ -170,6 +194,7 @@ test('a franchise tag no title places goes to the earliest work its name is in a
       ['bea', shared('star_saga')],
     ]),
     sizes: new Map(),
+    within: new Map(),
   }
   const { graph } = link(
     [
@@ -194,4 +219,43 @@ test('a franchise tag no title places goes to the earliest work its name is in a
   )
 
   expect(graph.families.get('danbooru:star_saga')?.works).toEqual([node('work', 'bangumi:1')])
+})
+
+test('what was counted under the old name of a copyright tag counts for the current one', () => {
+  const tag = (now: string, old: string) => ({
+    source: 'danbooru',
+    layer: 'unlicensed' as const,
+    popularity: 0,
+    entry: { id: `danbooru:${now}` as const, family: true, names: [], refs: [`danbooru:${old}` as const] },
+  })
+  const { characters, sizes, within } = renamed(
+    {
+      characters: new Map([
+        [
+          'ila',
+          {
+            posts: 10,
+            works: [
+              ['old_harbor', 8],
+              ['harbor', 3],
+              ['tidewater', 2],
+            ],
+          },
+        ],
+      ]),
+      sizes: new Map([
+        ['old_harbor', 60],
+        ['harbor', 30],
+        ['tidewater', 20],
+      ]),
+      within: new Map([['old_harbor', { posts: 60, works: [['old_coast', 58]] }]]),
+    },
+    [tag('harbor', 'old_harbor'), tag('coast', 'old_coast')],
+  )
+  expect(characters.get('ila')?.works).toEqual([
+    ['harbor', 10],
+    ['tidewater', 2],
+  ])
+  expect(Object.fromEntries(sizes)).toEqual({ harbor: 90, tidewater: 20 })
+  expect(within.get('harbor')).toEqual({ posts: 60, works: [['coast', 58]] })
 })
