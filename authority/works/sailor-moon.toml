@@ -43,3 +43,27 @@ id = "chiba-mamoru"
 native = ["地場衛"]
 danbooru = "chiba_mamoru"
 bangumi = 6614
+
+[[character]]
+id = "sailor-chibi-moon"
+native = ["セーラーちびムーン", "ちびうさ"]
+danbooru = "sailor_chibi_moon"
+sites = { yande = "chibiusa" }
+
+[[character]]
+id = "sailor-saturn"
+native = ["セーラーサターン", "土萠ほたる"]
+danbooru = "sailor_saturn"
+sites = { yande = "tomoe_hotaru" }
+
+[[character]]
+id = "sailor-uranus"
+native = ["セーラーウラヌス", "天王はるか"]
+danbooru = "sailor_uranus"
+sites = { yande = "tenou_haruka" }
+
+[[character]]
+id = "sailor-neptune"
+native = ["セーラーネプチューン", "海王みちる"]
+danbooru = "sailor_neptune"
+sites = { yande = "kaiou_michiru" }

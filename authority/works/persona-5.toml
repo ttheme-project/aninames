@@ -63,3 +63,13 @@ id = "akechi-goro"
 native = ["明智吾郎"]
 danbooru = "akechi_goro"
 bangumi = 43477
+
+[[character]]
+id = "yoshizawa-kasumi"
+native = ["芳澤かすみ"]
+danbooru = "yoshizawa_kasumi"
+
+[[character]]
+id = "kawakami-sadayo"
+native = ["川上貞代"]
+danbooru = "kawakami_sadayo"

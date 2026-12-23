@@ -61,3 +61,8 @@ id = "yui"
 native = ["ユイ"]
 danbooru = "yui_(sao)"
 bangumi = 17647
+
+[[character]]
+id = "silica"
+native = ["シリカ"]
+danbooru = "silica"

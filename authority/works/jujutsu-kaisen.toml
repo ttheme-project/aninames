@@ -58,3 +58,20 @@ id = "okkotsu-yuta"
 native = ["乙骨憂太"]
 danbooru = "okkotsu_yuta"
 bangumi = 87197
+
+[[character]]
+id = "zen-in-maki"
+native = ["禪院真希"]
+danbooru = "zen'in_maki"
+sites = { yande = "zenin_maki" }
+
+[[character]]
+id = "fushiguro-toji"
+native = ["伏黒甚爾"]
+danbooru = "fushiguro_toji"
+sites = { konachan = [], yande = [] }
+
+[[character]]
+id = "choso"
+native = ["脹相"]
+danbooru = "choso_(jujutsu_kaisen)"

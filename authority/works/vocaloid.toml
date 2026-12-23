@@ -38,3 +38,60 @@ id = "meiko"
 native = ["メイコ", "MEIKO"]
 danbooru = "meiko_(vocaloid)"
 sites = { konachan = "meiko", yande = "meiko" }
+
+[[character]]
+id = "yuzuki-yukari"
+native = ["結月ゆかり"]
+danbooru = "yuzuki_yukari"
+
+[[character]]
+id = "gumi"
+native = ["GUMI", "グミ", "メグッポイド"]
+danbooru = "gumi"
+
+[[character]]
+id = "ia"
+native = ["IA", "イア"]
+danbooru = "ia_(vocaloid)"
+sites = { konachan = "ia", yande = "ia" }
+
+[[character]]
+id = "akita-neru"
+native = ["亞北ネル"]
+danbooru = "akita_neru"
+
+[[character]]
+id = "rabbit-yukine"
+native = ["雪音", "ラビット・ユキネ"]
+danbooru = "rabbit_yukine"
+
+[[character]]
+id = "yowane-haku"
+native = ["弱音ハク"]
+danbooru = "yowane_haku"
+
+[[character]]
+id = "kamui-gakupo"
+native = ["神威がくぽ"]
+danbooru = "kamui_gakupo"
+sites = { yande = "camui_gackpo" }
+
+[[character]]
+id = "otomachi-una"
+native = ["音街ウナ"]
+danbooru = "otomachi_una"
+
+[[character]]
+id = "kaai-yuki"
+native = ["歌愛ユキ"]
+danbooru = "kaai_yuki"
+
+[[character]]
+id = "flower"
+native = ["flower", "フラワ", "v flower"]
+danbooru = "flower_(vocaloid)"
+
+[[character]]
+id = "luo-tianyi"
+native = ["洛天依"]
+danbooru = "luo_tianyi"

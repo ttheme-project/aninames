@@ -36,3 +36,13 @@ id = "nakano-azusa"
 native = ["中野梓"]
 danbooru = "nakano_azusa"
 anilist = 21173
+
+[[character]]
+id = "hirasawa-ui"
+native = ["平沢憂"]
+danbooru = "hirasawa_ui"
+
+[[character]]
+id = "manabe-nodoka"
+native = ["真鍋和"]
+danbooru = "manabe_nodoka"

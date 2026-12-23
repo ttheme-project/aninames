@@ -48,3 +48,23 @@ id = "kanbaru-suruga"
 native = ["神原駿河"]
 danbooru = "kanbaru_suruga"
 bangumi = 709
+
+[[character]]
+id = "oshino-ougi"
+native = ["忍野扇"]
+danbooru = "oshino_ougi"
+
+[[character]]
+id = "ononoki-yotsugi"
+native = ["斧乃木余接"]
+danbooru = "ononoki_yotsugi"
+
+[[character]]
+id = "araragi-karen"
+native = ["阿良々木火憐"]
+danbooru = "araragi_karen"
+
+[[character]]
+id = "araragi-tsukihi"
+native = ["阿良々木月火"]
+danbooru = "araragi_tsukihi"

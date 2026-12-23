@@ -37,3 +37,13 @@ id = "ushiromiya-maria"
 native = ["右代宮真里亞"]
 danbooru = "ushiromiya_maria"
 bangumi = 937
+
+[[character]]
+id = "ushiromiya-ange"
+native = ["右代宮縁寿"]
+danbooru = "ushiromiya_ange"
+
+[[character]]
+id = "furudo-erika"
+native = ["古戸ヱリカ"]
+danbooru = "furudo_erika"

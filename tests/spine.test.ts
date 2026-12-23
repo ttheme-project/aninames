@@ -212,6 +212,13 @@ test('a well drawn character Bangumi lacks is one of its own, which its costumes
           { text: '港野ナギ', lang: 'ja', kind: 'synonym' },
         ],
       }),
+      staged('authority', {
+        id: 'authority:tide-voices/harbor-nagi',
+        kind: 'character',
+        attach: true,
+        refs: ['danbooru:harbor_nagi'],
+        names: [{ text: '港野ナギ', kind: 'official' }],
+      }),
       staged('danbooru', {
         id: 'danbooru:harbor_nagi_(winter)',
         kind: 'character',

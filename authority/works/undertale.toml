@@ -38,3 +38,13 @@ id = "frisk"
 native = ["Frisk"]
 danbooru = "frisk_(undertale)"
 bangumi = 60577
+
+[[character]]
+id = "chara"
+native = ["キャラ"]
+danbooru = "chara_(undertale)"
+
+[[character]]
+id = "asriel-dreemurr"
+native = ["アズリエル・ドリーマー"]
+danbooru = "asriel_dreemurr"

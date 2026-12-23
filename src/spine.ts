@@ -727,11 +727,6 @@ function attachCharacters(
   }
   const wideOf = (tags: readonly string[]) =>
     [...tags, ...outward(graph.above, ...tags)].reduce((all, tag) => all.union(reachOf(tag)), new Set<string>())
-  const recorded = new Set(
-    staged.flatMap(({ source, entry }) =>
-      source === 'authority' && entry.kind === 'character' ? (entry.refs ?? []) : [],
-    ),
-  )
   const casts = new Map<string, Person[]>()
   const castIn = (tags: readonly string[]) => {
     const key = tags.join(' ')
@@ -748,11 +743,11 @@ function attachCharacters(
     casts.set(key, cast)
     return cast
   }
-  const isKnown = (tag: string) => outward(graph.forms, tag).length > 0 || recorded.has(`${DANBOORU}${tag}`)
+  const isForm = (tag: string) => outward(graph.forms, tag).length > 0
   let spared = 0
   for (const [root, found] of inOrder) {
     const tags = majors(found)
-    if (union.anchored(root) || found.posts < LEAST_POSTS || tags.length === 0 || found.tags.some(isKnown)) continue
+    if (union.anchored(root) || found.posts < LEAST_POSTS || tags.length === 0 || found.tags.some(isForm)) continue
     const also = [...new Set(found.copyrights.flatMap((drawn) => drawnAlso(drawn, ALSO_DRAWN)))]
     const full = new Map([...found.keys].filter(([, level]) => FULL.has(level)))
     const elsewhere = pick({ ...found, keys: full }, true, inAny(also.map(reachOf)))

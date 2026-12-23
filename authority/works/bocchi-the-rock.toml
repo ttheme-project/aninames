@@ -32,3 +32,18 @@ id = "kita-ikuyo"
 native = ["喜多郁代"]
 danbooru = "kita_ikuyo"
 anilist = 266041
+
+[[character]]
+id = "hiroi-kikuri"
+native = ["廣井きくり"]
+danbooru = "hiroi_kikuri"
+
+[[character]]
+id = "ijichi-seika"
+native = ["伊地知星歌"]
+danbooru = "ijichi_seika"
+
+[[character]]
+id = "pa-san"
+native = ["PAさん"]
+danbooru = "pa-san"

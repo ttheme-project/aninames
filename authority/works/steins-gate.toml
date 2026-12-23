@@ -30,3 +30,14 @@ id = "okabe-rintarou"
 native = ["岡部倫太郎"]
 danbooru = "okabe_rintarou"
 bangumi = 12392
+
+[[character]]
+id = "hiyajou-maho"
+native = ["比屋定真帆"]
+danbooru = "hiyajou_maho"
+
+[[character]]
+id = "akiha-rumiho"
+native = ["秋葉留未穂", "フェイリス・ニャンニャン"]
+danbooru = "akiha_rumiho"
+sites = { konachan = "faris_nyannyan", yande = "faris_nyanyan" }

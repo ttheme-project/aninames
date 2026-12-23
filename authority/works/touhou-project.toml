@@ -59,3 +59,43 @@ id = "alice-margatroid"
 native = ["アリス・マーガトロイド"]
 danbooru = "alice_margatroid"
 bangumi = 10796
+
+[[character]]
+id = "komeiji-koishi"
+native = ["古明地こいし"]
+danbooru = "komeiji_koishi"
+
+[[character]]
+id = "yakumo-yukari"
+native = ["八雲紫"]
+danbooru = "yakumo_yukari"
+
+[[character]]
+id = "shameimaru-aya"
+native = ["射命丸文"]
+danbooru = "shameimaru_aya"
+
+[[character]]
+id = "komeiji-satori"
+native = ["古明地さとり"]
+danbooru = "komeiji_satori"
+
+[[character]]
+id = "reisen-udongein-inaba"
+native = ["鈴仙・優曇華院・イナバ"]
+danbooru = "reisen_udongein_inaba"
+
+[[character]]
+id = "fujiwara-no-mokou"
+native = ["藤原妹紅"]
+danbooru = "fujiwara_no_mokou"
+
+[[character]]
+id = "hong-meiling"
+native = ["紅美鈴"]
+danbooru = "hong_meiling"
+
+[[character]]
+id = "saigyouji-yuyuko"
+native = ["西行寺幽々子"]
+danbooru = "saigyouji_yuyuko"

@@ -46,3 +46,24 @@ id = "himeno"
 native = ["姫野"]
 danbooru = "himeno_(chainsaw_man)"
 bangumi = 71340
+
+[[character]]
+id = "pochita"
+native = ["ポチタ"]
+danbooru = "pochita_(chainsaw_man)"
+sites = { konachan = "pochita" }
+
+[[character]]
+id = "angel-devil"
+native = ["天使の悪魔"]
+danbooru = "angel_devil_(chainsaw_man)"
+
+[[character]]
+id = "yoshida-hirofumi"
+native = ["吉田ヒロフミ"]
+danbooru = "yoshida_hirofumi"
+
+[[character]]
+id = "quanxi"
+native = ["クァンシ"]
+danbooru = "quanxi_(chainsaw_man)"
