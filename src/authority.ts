@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { bracketed } from './text.ts'
 
 export const AUTHORITY_DIR = join(import.meta.dirname, '..', 'authority', 'works')
 
@@ -156,7 +157,7 @@ export function readWork(file: string, source: string): AuthorityWork {
 }
 
 function withoutQualifiers(tag: string): string {
-  return tag.replace(/_\([^)]*\)/g, '')
+  return bracketed(tag, '_(').outside.join('')
 }
 
 function fullName(tag: string): string {

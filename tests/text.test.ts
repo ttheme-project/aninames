@@ -76,3 +76,9 @@ test('qualifiers split off a trailing series in parentheses', () => {
   expect(qualifiers('rem (re:zero)')).toEqual({ base: 'rem', quals: ['re:zero'] })
   expect(qualifiers('봇치 더 록! (애니메이션 1기)')).toEqual({ base: '봇치 더 록!', quals: ['애니메이션 1기'] })
 })
+
+test('qualifiers read a long run of brackets or spaces that never closes at once', () => {
+  for (const run of ['('.repeat(100_000), `a${'\t'.repeat(100_000)}b`]) {
+    expect(qualifiers(run)).toEqual({ base: run, quals: [] })
+  }
+}, 1000)

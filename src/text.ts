@@ -330,16 +330,30 @@ export function open(qual: string): boolean {
   return OPEN_QUALIFIERS.has(qual)
 }
 
+export function bracketed(text: string, opener: string): { outside: string[]; inside: string[] } {
+  const outside: string[] = []
+  const inside: string[] = []
+  let at = 0
+  for (;;) {
+    const from = text.indexOf(opener, at)
+    const to = from < 0 ? -1 : text.indexOf(')', from + opener.length)
+    if (to < 0) return { outside: [...outside, text.slice(at)], inside }
+    outside.push(text.slice(at, from))
+    inside.push(text.slice(from + opener.length, to))
+    at = to + 1
+  }
+}
+
+function withoutTrailingGap(text: string): string {
+  let end = text.length
+  while (end > 0 && /[\s_]/.test(text.charAt(end - 1))) end -= 1
+  return text.slice(0, end)
+}
+
 export function qualifiers(text: string): { base: string; quals: string[] } {
-  const quals: string[] = []
-  const base = text
-    .normalize('NFKC')
-    .replace(/[\s_]*\(([^)]*)\)/g, (_, inner: string) => {
-      quals.push(inner)
-      return ''
-    })
-    .trim()
-  return { base, quals }
+  const { outside, inside } = bracketed(text.normalize('NFKC'), '(')
+  const last = outside.pop() ?? ''
+  return { base: `${outside.map(withoutTrailingGap).join('')}${last}`.trim(), quals: inside }
 }
 
 type HangulStyle = 'standard' | 'fan' | 'fan-long'
