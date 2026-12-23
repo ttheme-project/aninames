@@ -3,7 +3,14 @@ import { createHash, type Hash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { writeAuthority } from './authority.ts'
+import {
+  type AuthorityWork,
+  authorityProblems,
+  type Lead,
+  readAuthority,
+  withLeads,
+  writeAuthority,
+} from './authority.ts'
 import {
   ADULT,
   CHARACTER,
@@ -20,7 +27,9 @@ import {
   type Table,
   TRUSTED,
 } from './client/format.ts'
+import { Names } from './client/names.ts'
 import { compare } from './client/order.ts'
+import { fileSource } from './client/source.ts'
 import { INHERITED } from './families.ts'
 import { LAYERS, type Layer, type NameKind, SPINE } from './model.ts'
 import { licenses, notice, TERMS } from './pack.ts'
@@ -306,6 +315,23 @@ function builtAt(db: Database): string {
   return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'built'").get()?.value ?? ''
 }
 
+async function leadsIn(site: string, works: readonly AuthorityWork[]): Promise<Map<string, Lead[]>> {
+  const names = new Names(fileSource(site))
+  const leads = new Map<string, Lead[]>()
+  for (const { id, danbooru } of works) {
+    if (!danbooru) continue
+    const cast = await names.cast(danbooru)
+    leads.set(
+      id,
+      cast.flatMap(({ role, danbooru: [first, ...rest], names: all, home }) => {
+        const native = all.find(({ lang, preferred, text }) => lang === 'ja' && preferred && !text.includes('|'))?.text
+        return role === 'lead' && first ? [{ tags: [first, ...rest], ...(native ? { native } : {}), home }] : []
+      }),
+    )
+  }
+  return leads
+}
+
 export async function chunk(dir: string, target = 16_384): Promise<void> {
   const started = performance.now()
   const dbs = new Map<Layer, Database>()
@@ -346,10 +372,18 @@ export async function chunk(dir: string, target = 16_384): Promise<void> {
   renameSync(out, join(site, generation))
   const manifest = JSON.stringify({ aninames: FORMAT, built, generation, chunk: target, layers })
   writeFileSync(join(site, 'manifest.json'), manifest)
-  writeAuthority(join(site, 'authority.json'))
+  const recorded = readAuthority()
+  const listed = withLeads(recorded, await leadsIn(site, recorded))
+  const problems = authorityProblems(listed)
+  if (problems.length > 0) throw new Error(`aninames: the list of works does not hold:\n  ${problems.join('\n  ')}`)
+  writeAuthority(join(site, 'authority.json'), listed)
   writeFileSync(join(site, 'CNAME'), `${DOMAIN}\n`)
   writeFileSync(join(site, 'NOTICE.md'), await notice())
   writeFileSync(join(site, 'index.html'), await page(built))
+  const cast = (works: readonly AuthorityWork[]) => works.reduce((sum, work) => sum + work.characters.length, 0)
+  console.log(
+    `chunk: authority.json holds ${cast(recorded)} characters people wrote down and ${cast(listed) - cast(recorded)} leads of their works`,
+  )
   const packed = gzipSync(manifest, { level: 9 }).length
   console.log(
     `chunk: ${files} files, ${(gz / 2 ** 20).toFixed(1)} MB gz; manifest ${(manifest.length / 1024).toFixed(0)} KB raw, ${(packed / 1024).toFixed(0)} KB gz in ${((performance.now() - started) / 1000).toFixed(0)} s to ${site}`,

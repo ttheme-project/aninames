@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { type AuthorityWork, authorityProblems, readAuthority, readWork } from '../src/authority.ts'
+import { type AuthorityWork, authorityProblems, readAuthority, readWork, withLeads } from '../src/authority.ts'
 import { entryOf } from '../src/sources/fribb.ts'
 
 const FILE = 'lumen-song.toml'
@@ -134,4 +134,35 @@ test('the id map gives a work its TMDB number through the numbers it shares', ()
   expect(entryOf({ anidb_id: 7, themoviedb_id: { movie: [9, 11] } })?.id).toBe('tmdb:movie/9')
   expect(entryOf({ anilist_id: 7 })).toBeUndefined()
   expect(entryOf({ themoviedb_id: { tv: 9 } })).toBeUndefined()
+})
+
+test('a work lists its leads after the ones written down, each in one work and under one id', () => {
+  const works = [
+    work('lumen-song', { danbooru: 'lumen_song', characters: [{ id: 'aria', danbooru: 'aria_(lumen_song)' }] }),
+    work('tide-voices', { danbooru: 'tide_voices' }),
+  ]
+  const lead = (tag: string, home: string, ...rest: string[]) => ({ tags: [tag, ...rest] as const, home })
+  const listed = withLeads(
+    works,
+    new Map([
+      [
+        'lumen-song',
+        [
+          lead('aria_(winter)', 'lumen_song', 'aria_(lumen_song)'),
+          lead('aria', 'lumen_song'),
+          lead('nagi', 'tide_voices'),
+          { ...lead('mio_(lumen_song)', 'lumen_song'), native: 'ミオ' },
+        ],
+      ],
+      ['tide-voices', [lead('nagi', 'tide_voices')]],
+    ]),
+  )
+  expect(listed.map(({ characters }) => characters)).toEqual([
+    [
+      { id: 'aria', danbooru: 'aria_(lumen_song)' },
+      { id: 'mio', native: ['ミオ'], danbooru: 'mio_(lumen_song)' },
+    ],
+    [{ id: 'nagi', danbooru: 'nagi' }],
+  ])
+  expect(authorityProblems(listed)).toEqual([])
 })

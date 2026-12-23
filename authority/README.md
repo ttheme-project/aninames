@@ -31,4 +31,6 @@ person = "Aria Lumen"            # its name as people say it, when the tag's wor
 
 An entry takes a picture's address only from a site that made the picture public, and an address is the only thing kept: pictures stay on their own servers.
 
+The list `names.ttheme.dev/authority.json` serves adds every other lead of these works from the index, by tag and Japanese name, so a character needs an entry here only for what the index cannot know: its tag on a site that names it otherwise, another name, a picture, or a place in a work it does not lead.
+
 Anyone asks through an issue (`.github/ISSUE_TEMPLATE/`). A request is talked over first, and only then does a maintainer add the record here. `bun test` holds every file to the rules in `src/authority.ts`.

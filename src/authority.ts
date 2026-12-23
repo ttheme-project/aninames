@@ -220,8 +220,37 @@ export function readAuthority(dir = AUTHORITY_DIR): AuthorityWork[] {
   return works
 }
 
-export function writeAuthority(path: string, dir = AUTHORITY_DIR): number {
-  const works = readAuthority(dir)
+export interface Lead {
+  tags: readonly [string, ...string[]]
+  native?: string
+  home: string | null
+}
+
+export function withLeads(
+  works: readonly AuthorityWork[],
+  leads: ReadonlyMap<string, readonly Lead[]>,
+): AuthorityWork[] {
+  const taken = new Set(works.flatMap((work) => work.characters.flatMap(({ danbooru }) => danbooru ?? [])))
+  const owners = new Map<string, string>()
+  for (const { id, danbooru } of works) {
+    for (const { tags, home } of leads.get(id) ?? [])
+      if (!owners.has(tags[0]) || home === danbooru) owners.set(tags[0], id)
+  }
+  return works.map((work) => {
+    const ids = new Set(work.characters.map((character) => character.id))
+    const more = (leads.get(work.id) ?? []).flatMap(({ tags, native }): AuthorityCharacter[] => {
+      const [tag] = tags
+      const id = fullName(tag)
+      if (tags.some((each) => taken.has(each)) || owners.get(tag) !== work.id || ids.has(id) || !SLUG.test(id))
+        return []
+      ids.add(id)
+      return [{ id, ...(native ? { native: [native] } : {}), danbooru: tag }]
+    })
+    return { ...work, characters: [...work.characters, ...more] }
+  })
+}
+
+export function writeAuthority(path: string, works: readonly AuthorityWork[] = readAuthority()): number {
   writeFileSync(path, `${JSON.stringify({ works })}\n`)
   return works.length
 }

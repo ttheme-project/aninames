@@ -96,7 +96,7 @@ Built: 122,542 works and 213,713 characters of Bangumi's, 2,040 copyright tags n
 
 | Path | Holds |
 |---|---|
-| `authority.json` | the works and characters of [the authority](authority/README.md), with where their pictures are |
+| `authority.json` | the works and characters of [the authority](authority/README.md), with where their pictures are, and after them each work's other leads with their tag and Japanese name; the npm package's copy holds only what people wrote |
 | `manifest.json` | the format number, the build time, the generation, the size the files were cut at and, for every layer and table, each file's first key |
 | `<generation>/<layer>/<table>/<n>.json.gz` | about 16 KB of rows sorted by key (8 KB for `entity`), kept as columns with front-coded keys; the generation is a hash of every file, so a build never reuses a path |
 | `NOTICE.md`, `index.html` | each layer's sources and terms, and the day a source's data is from when that can be older than the build |
