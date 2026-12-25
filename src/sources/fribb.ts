@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Ref, ref, type Source } from '../model.ts'
-import { downloadChanged } from '../net.ts'
+import { downloadChanged, receivedAt } from '../net.ts'
 
 const URL = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json'
 
@@ -41,6 +41,7 @@ const source: Source = {
   async fetch(raw, days) {
     await downloadChanged(URL, join(raw, FILE), days)
   },
+  received: (raw) => receivedAt(join(raw, FILE)),
   async *stage(raw) {
     const file = Bun.file(join(raw, FILE))
     if (!(await file.exists())) throw new Error(`aninames: ${join(raw, FILE)} is missing; run fetch fribb first`)

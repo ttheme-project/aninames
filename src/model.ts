@@ -84,6 +84,7 @@ export interface Source {
   local?: boolean
   version?(raw?: string): Promise<string | undefined>
   fetch(raw: string, days: number): Promise<void>
+  received?(raw: string): Promise<number>
   stage(raw: string): AsyncIterable<Entry> | Iterable<Entry>
   dated?(raw: string): Promise<string | undefined>
 }

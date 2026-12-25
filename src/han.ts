@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { download } from './net.ts'
-import { CACHE } from './stage.ts'
+import { cached } from './stage.ts'
 
 const UNIHAN = 'https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip'
 
@@ -63,7 +63,7 @@ export function hanPairs(unihan: string, shinjitai: string): [variant: string, c
 }
 
 export async function writeHan(): Promise<number> {
-  const raw = join(CACHE, 'raw', 'han')
+  const raw = cached('raw', 'han')
   const zip = join(raw, 'Unihan.zip')
   await download(UNIHAN, zip)
   const unzip = Bun.spawn(['unzip', '-o', '-q', zip, 'Unihan_Variants.txt', '-d', raw], {

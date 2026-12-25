@@ -2,7 +2,7 @@ import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Entry, Kind, Name, Namespace, Nature, Ref, Source } from '../model.ts'
 import { ref } from '../model.ts'
-import { fresh, reasonOf, request, sleep } from '../net.ts'
+import { noteAsked, reasonOf, receivedAt, recent, request, sleep } from '../net.ts'
 
 const MOST_WAIT = 120
 
@@ -371,14 +371,20 @@ async function ask(endpoint: Endpoint, query: string, again = true): Promise<{ t
   return { text, rows }
 }
 
+function questionOf(query: Query): string {
+  return sparql(query, ENDPOINTS[0] as Endpoint, [])
+}
+
 function linksQuery(pattern: string): string {
   return `${PREFIXES}SELECT ?v ?label ?date WHERE { ${pattern} ; rdfs:label ?label . FILTER(LANG(?label) = 'en') OPTIONAL { ?item wdt:P577|wdt:P580 ?date } }`
 }
 
-async function fetchLinks(raw: string): Promise<void> {
+async function fetchLinks(raw: string, days: number): Promise<void> {
   const endpoint = ENDPOINTS.at(-1) as Endpoint
   for (const { file, pattern } of LINKS) {
-    await save(raw, linksQuery(pattern), file, endpoint, new Date().toISOString()).catch((error: unknown) => {
+    if (recent(await receivedAt(join(raw, `${file}.json`), linksQuery(pattern)), days)) continue
+    const asked = linksQuery(pattern)
+    await save(raw, asked, asked, file, endpoint, new Date().toISOString()).catch((error: unknown) => {
       const reason = reasonOf(error)
       console.log(`::warning::wikidata ${file} failed on ${endpoint.name} (${reason}); staging its last answer`)
     })
@@ -427,38 +433,50 @@ interface Miss {
   error: string
 }
 
-async function save(raw: string, query: string, file: string, endpoint: Endpoint, at: string): Promise<Answer> {
+async function save(
+  raw: string,
+  query: string,
+  question: string,
+  file: string,
+  endpoint: Endpoint,
+  at: string,
+): Promise<Answer> {
   const started = performance.now()
   const { text, rows } = await ask(endpoint, query)
   const path = join(raw, `${file}.json`)
   await Bun.write(`${path}.part`, text)
   await rename(`${path}.part`, path)
+  await noteAsked(path, question)
   const seconds = Math.round(performance.now() - started) / 1000
   console.log(`wikidata ${file}: ${rows} rows from ${endpoint.name} in ${seconds.toFixed(1)} s`)
   return { file, endpoint: endpoint.name, url: endpoint.url, at, seconds, rows }
 }
 
 async function fetchAll(raw: string, days: number): Promise<void> {
-  const known = await Promise.all(QUERIES.map(({ file }) => fresh(join(raw, `${file}.json`), days)))
-  if (known.every(Boolean)) return
   const answers: Answer[] = []
   const misses: Miss[] = []
   let endpoints = ENDPOINTS
   let linked: string[] | undefined
   try {
     for (const query of QUERIES) {
+      if (recent(await receivedAt(join(raw, `${query.file}.json`), questionOf(query)), days)) continue
       if (query.group === 'linked') linked ??= await linkedItems(raw)
       let answer: Answer | undefined
       for (const endpoint of endpoints) {
         const at = new Date().toISOString()
-        answer = await save(raw, sparql(query, endpoint, linked ?? []), query.file, endpoint, at).catch(
-          (error: unknown) => {
-            const reason = reasonOf(error)
-            console.log(`wikidata ${query.file}: ${endpoint.name} ${reason}`)
-            misses.push({ file: query.file, endpoint: endpoint.name, at, error: reason })
-            return undefined
-          },
-        )
+        answer = await save(
+          raw,
+          sparql(query, endpoint, linked ?? []),
+          questionOf(query),
+          query.file,
+          endpoint,
+          at,
+        ).catch((error: unknown) => {
+          const reason = reasonOf(error)
+          console.log(`wikidata ${query.file}: ${endpoint.name} ${reason}`)
+          misses.push({ file: query.file, endpoint: endpoint.name, at, error: reason })
+          return undefined
+        })
         if (answer) break
       }
       if (!answer) {
@@ -478,7 +496,7 @@ async function fetchAll(raw: string, days: number): Promise<void> {
   } finally {
     await Bun.write(join(raw, 'meta.json'), `${JSON.stringify({ answers, misses, linked: linked?.length }, null, 2)}\n`)
   }
-  await fetchLinks(raw)
+  await fetchLinks(raw, days)
 }
 
 interface Item {
@@ -722,6 +740,16 @@ async function* stage(raw: string): AsyncIterable<Entry> {
   for (const [id, nature] of said) yield { id, attach: true, nature, names: [] }
 }
 
+async function received(raw: string): Promise<number> {
+  const asked = [
+    ...QUERIES.map((query) => [query.file, questionOf(query)] as const),
+    ...LINKS.map(({ file, pattern }) => [file, linksQuery(pattern)] as const),
+  ]
+  return Math.min(
+    ...(await Promise.all(asked.map(([file, question]) => receivedAt(join(raw, `${file}.json`), question)))),
+  )
+}
+
 async function dated(raw: string): Promise<string | undefined> {
   const times: number[] = []
   for (const { file } of [...QUERIES, ...LINKS]) {
@@ -736,6 +764,7 @@ const wikidata: Source = {
   layer: 'core',
   license: 'CC0-1.0',
   fetch: fetchAll,
+  received,
   stage,
   dated,
 }

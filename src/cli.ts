@@ -103,7 +103,7 @@ async function main(argv: string[]): Promise<void> {
     }
     default:
       throw new Error(
-        `aninames: unknown verb ${verb ?? '(none)'}; use fetch, stage, build, pack, chunk, authority, audit, contract, search, eval, probe, compare, silver, why, attach-diff or han`,
+        `aninames: unknown verb ${verb ?? '(none)'}; use pull, refresh, fetch, stage, build, pack, chunk, authority, audit, contract, search, eval, probe, compare, silver, why, attach-diff or han`,
       )
   }
 }

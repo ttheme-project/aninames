@@ -2,18 +2,20 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Entry, Source } from './model.ts'
 
-export const CACHE = join(import.meta.dirname, '..', '.cache')
+export function cached(...path: string[]): string {
+  return join(process.env.ANINAMES_CACHE ?? join(import.meta.dirname, '..', '.cache'), ...path)
+}
 
 export function rawDir(source: Source): string {
-  return join(CACHE, 'raw', source.name)
+  return cached('raw', source.name)
 }
 
 export function stagePath(name: string): string {
-  return join(CACHE, 'stage', `${name}.jsonl`)
+  return cached('stage', `${name}.jsonl`)
 }
 
 export async function writeStage(source: Source): Promise<number> {
-  await mkdir(join(CACHE, 'stage'), { recursive: true })
+  await mkdir(cached('stage'), { recursive: true })
   const path = stagePath(source.name)
   const sink = Bun.file(`${path}.part`).writer()
   let count = 0

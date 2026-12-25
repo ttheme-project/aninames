@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, ref, type Source } from '../model.ts'
-import { downloadChanged, versionHeld, versionOf } from '../net.ts'
+import { downloadChanged, receivedAt, versionHeld, versionOf } from '../net.ts'
 import { hasHangul, isKana } from '../text.ts'
 import { castPairs } from './cast.ts'
 
@@ -276,12 +276,14 @@ function nameOf(text: string, kind: Name['kind']): Name {
   return lang ? { text, lang, kind } : { text, kind }
 }
 
+const filesIn = (raw: string) => [...TABLES.map((table) => fileOf(raw, table)), join(raw, ARTICLES)]
+
 export default {
   name: 'kowiki',
   layer: 'kowiki',
   license: 'CC BY-SA 4.0',
   async version(raw) {
-    if (raw) return versionHeld([...TABLES.map((table) => fileOf(raw, table)), join(raw, ARTICLES)])
+    if (raw) return versionHeld(filesIn(raw))
     return versionOf(
       [...TABLES.map((table) => `${table}.sql.gz`), ARTICLES].map((file) => `${BASE}/kowiki-latest-${file}`),
     )
@@ -291,6 +293,9 @@ export default {
       await downloadChanged(`${BASE}/kowiki-latest-${table}.sql.gz`, fileOf(raw, table), days)
     }
     await downloadChanged(`${BASE}/kowiki-latest-${ARTICLES}`, join(raw, ARTICLES), days)
+  },
+  async received(raw) {
+    return Math.min(...(await Promise.all(filesIn(raw).map((path) => receivedAt(path)))))
   },
   async *stage(raw) {
     const items = new Map<number, string>()

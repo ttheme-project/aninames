@@ -10,7 +10,7 @@ import {
   ref,
   type Source,
 } from '../model.ts'
-import { download, fresh, json } from '../net.ts'
+import { download, fresh, json, receivedAt, touch } from '../net.ts'
 import { flat, hasHangul, hasKanji, isKana } from '../text.ts'
 
 const LATEST = 'https://raw.githubusercontent.com/bangumi/Archive/master/aux/latest.json'
@@ -380,7 +380,10 @@ const source: Source = {
     const present = await Promise.all(FILES.map((file) => Bun.file(join(raw, file)).exists()))
     if (present.every(Boolean) && (await fresh(join(raw, 'meta.json'), days))) return
     const asset = await json<Asset>(LATEST)
-    if (known?.asset === asset.name && present.every(Boolean)) return
+    if (known?.asset === asset.name && present.every(Boolean)) {
+      await touch(join(raw, 'meta.json'))
+      return
+    }
     const zip = join(raw, asset.name)
     if (!(await Bun.file(zip).exists())) await download(asset.browser_download_url, zip)
     const unzip = Bun.spawn(['unzip', '-o', '-q', zip, ...FILES, '-d', raw], { stdout: 'ignore', stderr: 'pipe' })
@@ -391,6 +394,7 @@ const source: Source = {
     const meta = { asset: asset.name, size: asset.size, digest: asset.digest, downloaded: new Date().toISOString() }
     await Bun.write(marker, `${JSON.stringify(meta)}\n`)
   },
+  received: (raw) => receivedAt(join(raw, 'meta.json')),
   async dated(raw) {
     const marker = Bun.file(join(raw, 'meta.json'))
     if (!(await marker.exists())) return undefined

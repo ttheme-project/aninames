@@ -1,9 +1,9 @@
-import { mkdir, rename } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { Source } from './model.ts'
-import { request } from './net.ts'
-import { NAMES, pick } from './sources/index.ts'
-import { CACHE, rawDir, stagePath, writeStage } from './stage.ts'
+import { reasonOf, request, sleep } from './net.ts'
+import { pick } from './sources/index.ts'
+import { cached, rawDir, stagePath, writeStage } from './stage.ts'
 
 const LATEST = 'https://github.com/ttheme-project/aninames/releases/latest/download'
 
@@ -14,6 +14,10 @@ export const WEEK = 7
 const DAY = 86_400_000
 
 const LEVEL = 9
+
+const TRIES = 4
+
+const PACE = 1000
 
 const SLOW: ReadonlySet<string> = new Set(['wikidata', 'danbooru', 'anissia'])
 
@@ -31,7 +35,9 @@ interface Packed extends Kept {
 
 export type Plan = 'keep' | 'touch' | 'fetch'
 
-const listPath = (name: string) => join(CACHE, 'stage', `${name}.json`)
+const since = (started: number) => `${((performance.now() - started) / 1000).toFixed(1)} s`
+
+const listPath = (name: string) => cached('stage', `${name}.json`)
 
 export async function keptOf(name: string): Promise<Kept | undefined> {
   const [list, stage] = [Bun.file(listPath(name)), Bun.file(stagePath(name))]
@@ -75,7 +81,7 @@ export async function stageKept(source: Source): Promise<number> {
   const version = await source.version?.(rawDir(source))
   const dated = await source.dated?.(rawDir(source))
   const kept: Kept = {
-    fetched: new Date().toISOString(),
+    fetched: new Date((await source.received?.(rawDir(source))) ?? Date.now()).toISOString(),
     parser: await parserOf(join(import.meta.dirname, 'sources', `${source.name}.ts`)),
     entries,
     ...(version ? { version } : {}),
@@ -85,41 +91,57 @@ export async function stageKept(source: Source): Promise<number> {
   return entries
 }
 
+async function renew(source: Source, days: number, kept: Kept | undefined, parser: string): Promise<boolean> {
+  const now = { parser, time: Date.now(), days, version: undefined, local: source.local ?? false }
+  if (planOf(kept, now) === 'keep') {
+    console.log(`${source.name}: kept, fetched ${kept?.fetched}`)
+    return false
+  }
+  if (kept?.version !== undefined && kept.parser === parser) {
+    if (planOf(kept, { ...now, version: await source.version?.() }) === 'touch') {
+      await write(listPath(source.name), { ...kept, fetched: new Date().toISOString() })
+      console.log(`${source.name}: kept, nothing newer than what was fetched ${kept.fetched}`)
+      return false
+    }
+  }
+  const started = performance.now()
+  await mkdir(rawDir(source), { recursive: true })
+  await source.fetch(rawDir(source), days)
+  console.log(`fetched ${source.name} in ${since(started)}`)
+  return true
+}
+
 export async function refresh(sources: readonly Source[], days: number): Promise<void> {
-  const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)} s`
-  const planned = await Promise.allSettled(
+  const failures = new Map<Source, unknown>()
+  const renewed = await Promise.all(
     sources.map(async (source) => {
-      const started = performance.now()
       const kept = await keptOf(source.name)
-      const now = {
-        parser: await parserOf(join(import.meta.dirname, 'sources', `${source.name}.ts`)),
-        time: Date.now(),
-        days,
-        version: undefined as string | undefined,
-        local: source.local ?? false,
+      const parser = await parserOf(join(import.meta.dirname, 'sources', `${source.name}.ts`))
+      try {
+        return await renew(source, days, kept, parser)
+      } catch (error) {
+        const reason = reasonOf(error)
+        if (kept?.parser === parser) {
+          console.log(`::warning::${source.name} did not answer (${reason}); keeping what was fetched ${kept.fetched}`)
+          return false
+        }
+        failures.set(source, error)
+        return true
       }
-      if (planOf(kept, now) === 'keep') {
-        console.log(`${source.name}: kept, fetched ${kept?.fetched}`)
-        return undefined
-      }
-      const same = kept?.parser === now.parser && kept.version !== undefined
-      if (kept && same && planOf(kept, { ...now, version: await source.version?.() }) === 'touch') {
-        await write(listPath(source.name), { ...kept, fetched: new Date().toISOString() })
-        console.log(`${source.name}: kept, nothing newer than what was fetched ${kept.fetched}`)
-        return undefined
-      }
-      await mkdir(rawDir(source), { recursive: true })
-      await source.fetch(rawDir(source), days)
-      console.log(`fetched ${source.name} in ${seconds(started)}`)
-      return source
     }),
   )
-  for (const result of planned) if (result.status === 'rejected') throw result.reason
-  for (const result of planned) {
-    if (result.status !== 'fulfilled' || !result.value) continue
-    const source = result.value
+  for (const [at, source] of sources.entries()) {
+    if (!renewed[at]) continue
+    const failure = failures.get(source)
+    if (failure && !SLOW.has(source.name)) throw failure
     const started = performance.now()
-    console.log(`staged ${source.name}: ${await stageKept(source)} entries in ${seconds(started)}`)
+    const entries = await stageKept(source).catch((error: unknown) => {
+      throw failure ?? error
+    })
+    if (failure) {
+      console.log(`::warning::${source.name} did not answer (${reasonOf(failure)}); parsing the raw files kept of it`)
+    }
+    console.log(`staged ${source.name}: ${entries} entries in ${since(started)}`)
   }
 }
 
@@ -148,43 +170,70 @@ export async function keep(target: string): Promise<number> {
   return size
 }
 
-async function asset(name: string, from: string): Promise<Uint8Array | undefined> {
-  const res = await request(`${from}/${name}`)
-  if (res.status === 404) return undefined
-  if (!res.ok) throw new Error(`aninames: ${from}/${name} answered ${res.status}`)
-  return res.bytes()
+async function asset(name: string, from: string, pace: number, sum?: string): Promise<Uint8Array | undefined> {
+  let failure: unknown
+  for (let attempt = 0; attempt < TRIES; attempt++) {
+    if (attempt > 0) await sleep(pace * attempt ** 2)
+    try {
+      const res = await request(`${from}/${name}`)
+      if (res.status === 404) return undefined
+      if (!res.ok) throw new Error(`aninames: ${from}/${name} answered ${res.status}`)
+      const data = await res.bytes()
+      if (sum === undefined || sha256(data) === sum) return data
+      throw new Error(`aninames: ${from}/${name} is not the file ${LIST} names`)
+    } catch (error) {
+      failure = error
+    }
+  }
+  throw failure
 }
 
-export async function pull(from = LATEST): Promise<void> {
-  const found = await asset(LIST, from)
-  const list = found ? (JSON.parse(new TextDecoder().decode(found)) as Record<string, Packed>) : {}
-  if (!found) console.log(`pull: ${from} keeps no parsed sources`)
-  await Promise.all(
-    NAMES.map(async (name) => {
-      const { sha256: sum, ...kept } = list[name] ?? { sha256: undefined }
-      const mine = await keptOf(name)
-      const raw = join(CACHE, 'raw', name)
-      const same = sum !== undefined && JSON.stringify(mine) === JSON.stringify(kept)
-      if (sum && !same) {
-        const packed = await asset(`${name}.jsonl.zst`, from)
-        if (!packed || sha256(packed) !== sum) {
-          throw new Error(`aninames: ${name}.jsonl.zst is not the file ${LIST} names; run pull again`)
-        }
-        await mkdir(dirname(stagePath(name)), { recursive: true })
-        await Bun.write(`${stagePath(name)}.part`, Bun.zstdDecompressSync(packed))
-        await rename(`${stagePath(name)}.part`, stagePath(name))
-        await write(listPath(name), kept)
-        console.log(`pull: ${name}, fetched ${list[name]?.fetched}`)
-      }
-      if (!SLOW.has(name) || same) return
-      const tar = await asset(`${name}.tar.gz`, from)
-      if (!tar) return
-      await mkdir(raw, { recursive: true })
-      const path = join(CACHE, `${name}.tar.gz`)
+async function pullSource(source: Source, packed: Packed | undefined, from: string, pace: number): Promise<void> {
+  const { name } = source
+  const { sha256: sum, ...kept } = packed ?? { sha256: undefined }
+  const same = sum !== undefined && JSON.stringify(await keptOf(name)) === JSON.stringify(kept)
+  const raw = rawDir(source)
+  const bare = (await readdir(raw).catch(() => [])).length === 0
+  if (sum && !same) {
+    const data = await asset(`${name}.jsonl.zst`, from, pace, sum)
+    if (!data) throw new Error(`aninames: ${from} has no ${name}.jsonl.zst, which ${LIST} names`)
+    await mkdir(dirname(stagePath(name)), { recursive: true })
+    await rm(listPath(name), { force: true })
+    await Bun.write(`${stagePath(name)}.part`, Bun.zstdDecompressSync(data))
+    await rename(`${stagePath(name)}.part`, stagePath(name))
+  }
+  if (SLOW.has(name) && (!same || bare)) {
+    const tar = await asset(`${name}.tar.gz`, from, pace)
+    if (tar) {
+      const path = `${raw}.tar.gz`
+      await rm(`${raw}.part`, { recursive: true, force: true })
+      await mkdir(`${raw}.part`, { recursive: true })
       await Bun.write(path, tar)
-      await run('tar', '-xzf', path, '-C', raw)
-      await Bun.file(path).delete()
+      await run('tar', '-xzf', path, '-C', `${raw}.part`)
+      await rm(raw, { recursive: true, force: true })
+      await rename(`${raw}.part`, raw)
+      await rm(path)
       console.log(`pull: ${name}'s raw files`)
-    }),
+    }
+  }
+  if (sum && !same) {
+    await write(listPath(name), kept)
+    console.log(`pull: ${name}, fetched ${packed?.fetched}`)
+  }
+}
+
+export async function pull(from = LATEST, pace = PACE): Promise<void> {
+  const failed: string[] = []
+  const missed = (what: string) => (error: unknown) => {
+    failed.push(what)
+    console.log(`::warning::pull: ${what} is not taken (${reasonOf(error)})`)
+    return undefined
+  }
+  const found = await asset(LIST, from, pace).catch(missed(LIST))
+  const list = found ? (JSON.parse(new TextDecoder().decode(found)) as Record<string, Packed>) : {}
+  if (!found && failed.length === 0) console.log(`pull: ${from} keeps no parsed sources`)
+  await Promise.all(
+    (await pick([])).map((source) => pullSource(source, list[source.name], from, pace).catch(missed(source.name))),
   )
+  if (failed.length > 0 && !process.env.CI) throw new Error(`aninames: pull missed ${failed.join(', ')}; run it again`)
 }

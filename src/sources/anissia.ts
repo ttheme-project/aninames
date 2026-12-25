@@ -1,7 +1,7 @@
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Entry, ref, type Source } from '../model.ts'
-import { fresh, json, sleep } from '../net.ts'
+import { fresh, json, receivedAt, sleep } from '../net.ts'
 
 const API = 'https://api.anissia.net/anime/list'
 
@@ -48,6 +48,13 @@ const anissia: Source = {
     }
     await Bun.write(`${path}.part`, JSON.stringify([...all.values()]))
     await rename(`${path}.part`, path)
+  },
+
+  received: (raw) => receivedAt(join(raw, 'anime.json')),
+
+  async dated(raw) {
+    const time = await receivedAt(join(raw, 'anime.json'))
+    return time > 0 ? new Date(time).toISOString().slice(0, 10) : undefined
   },
 
   async *stage(raw) {

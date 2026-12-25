@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, type NameKind, type Namespace, type Ref, ref, type Source } from '../model.ts'
-import { download, fresh, json } from '../net.ts'
+import { download, fresh, json, receivedAt, touch } from '../net.ts'
 import { hasHangul } from '../text.ts'
 
 const RELEASES = 'https://api.github.com/repos/cedya77/anime-offline-database/releases/latest'
@@ -106,7 +106,10 @@ export default {
     })
     const marker = Bun.file(join(raw, 'release.json'))
     const known = (await marker.exists()) ? ((await marker.json()) as { tag: string }) : undefined
-    if (known?.tag === release.tag_name && (await Bun.file(join(raw, FILE)).exists())) return
+    if (known?.tag === release.tag_name && (await Bun.file(join(raw, FILE)).exists())) {
+      await touch(join(raw, 'release.json'))
+      return
+    }
     const asset = release.assets.find((candidate) => candidate.name === ASSET)
     if (!asset) {
       throw new Error(`aninames: anime-offline-database release ${release.tag_name} has no ${ASSET}`)
@@ -114,6 +117,7 @@ export default {
     await download(asset.browser_download_url, join(raw, FILE))
     await Bun.write(marker, `${JSON.stringify({ tag: release.tag_name, downloaded: new Date().toISOString() })}\n`)
   },
+  received: (raw) => receivedAt(join(raw, 'release.json')),
   async *stage(raw) {
     const file = Bun.file(join(raw, FILE))
     if (!(await file.exists())) {

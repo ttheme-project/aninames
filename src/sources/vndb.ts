@@ -3,7 +3,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
 import { type Entry, type Name, type NameKind, type Ref, ROLES, type Role, ref, type Source } from '../model.ts'
-import { download, fresh, request } from '../net.ts'
+import { download, fresh, receivedAt, request, touch } from '../net.ts'
 import { flat, hasHangul, hasKanji } from '../text.ts'
 
 const BASE = 'https://dl.vndb.org/dump/'
@@ -417,7 +417,10 @@ export default {
     const whole = known && FILES.every((file) => known.files.includes(file))
     if (whole && (await fresh(join(raw, 'meta.json'), days))) return
     const dump = await latest()
-    if (whole && known.dump === dump) return
+    if (whole && known.dump === dump) {
+      await touch(join(raw, 'meta.json'))
+      return
+    }
     for (const stale of await readdir(raw)) {
       if (/^vndb-db-.*\.tar\.zst(\.part)?$/.test(stale) && stale !== dump) await rm(join(raw, stale))
     }
@@ -433,6 +436,7 @@ export default {
     await Bun.write(join(raw, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`)
     await rm(archive)
   },
+  received: (raw) => receivedAt(join(raw, 'meta.json')),
   async *stage(raw) {
     if (!(await readMeta(raw))) {
       throw new Error(`aninames: ${join(raw, 'meta.json')} is missing; run fetch vndb first`)

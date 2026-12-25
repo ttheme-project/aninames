@@ -28,8 +28,7 @@ export async function downloadChanged(url: string, path: string, days: number): 
   const known = (await Bun.file(path).exists()) && (await mark.exists()) ? await mark.text() : undefined
   const res = await request(url, known ? { headers: { 'If-None-Match': known } } : {})
   if (known && res.status === 304) {
-    const now = new Date()
-    await utimes(path, now, now)
+    await touch(path)
     return
   }
   await rm(`${path}.etag`, { force: true })
@@ -55,8 +54,32 @@ export async function versionHeld(paths: readonly string[]): Promise<string | un
 }
 
 export async function fresh(path: string, days: number): Promise<boolean> {
+  return recent(await receivedAt(path), days)
+}
+
+export async function touch(path: string): Promise<void> {
+  const now = new Date()
+  await utimes(path, now, now)
+}
+
+const fingerprint = (question: string) => new Bun.CryptoHasher('sha256').update(question).digest('hex')
+
+export async function noteAsked(path: string, question: string): Promise<void> {
+  await Bun.write(`${path}.asked`, fingerprint(question))
+}
+
+export async function receivedAt(path: string, question?: string): Promise<number> {
   const info = await stat(path).catch(() => undefined)
-  return info !== undefined && Date.now() - info.mtimeMs < days * 86_400_000
+  if (!info) return 0
+  if (question === undefined) return info.mtimeMs
+  const asked = await Bun.file(`${path}.asked`)
+    .text()
+    .catch(() => undefined)
+  return asked === fingerprint(question) ? info.mtimeMs : 0
+}
+
+export function recent(time: number, days: number): boolean {
+  return Date.now() - time < days * 86_400_000
 }
 
 export async function json<T>(url: string, init: RequestInit = {}): Promise<T> {

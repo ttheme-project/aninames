@@ -1,7 +1,7 @@
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Entry, type Name, ref, type Source, USER_AGENT } from '../model.ts'
-import { fresh, json, reasonOf, sleep } from '../net.ts'
+import { json, noteAsked, reasonOf, receivedAt, recent, sleep } from '../net.ts'
 import { flat, hasHangul, hasKanji, qualifiers } from '../text.ts'
 
 const HOST = (process.env.ANINAMES_DANBOORU ?? 'https://danbooru.donmai.us').replace(/\/+$/, '')
@@ -58,7 +58,6 @@ interface Tag {
 interface Meta {
   host: string
   date: string
-  threshold: number
   counts: Record<Part, number>
   requests: number
 }
@@ -255,19 +254,26 @@ async function linkedFrom(part: 'casts' | 'rosters' | 'origins'): Promise<Record
   return Object.fromEntries([...linked].sort(([a], [b]) => a.localeCompare(b)))
 }
 
-const FETCHERS: Record<Part, () => Promise<unknown>> = {
-  tags: () => tagsOf('tags'),
-  works: () => tagsOf('works'),
-  titles: () => pagesOf('titles'),
-  aliases: () => aliasesOf('aliases'),
-  renames: () => aliasesOf('renames'),
-  wiki: () => pagesOf('wiki'),
-  lines: () => impliedOf('lines'),
-  forms: () => impliedOf('forms'),
-  casts: () => linkedFrom('casts'),
-  rosters: () => linkedFrom('rosters'),
-  origins: () => linkedFrom('origins'),
-}
+const READERS = {
+  tags: tagsOf,
+  works: tagsOf,
+  titles: pagesOf,
+  aliases: aliasesOf,
+  renames: aliasesOf,
+  wiki: pagesOf,
+  lines: impliedOf,
+  forms: impliedOf,
+  casts: linkedFrom,
+  rosters: linkedFrom,
+  origins: linkedFrom,
+} satisfies Record<Part, (part: never) => Promise<unknown>>
+
+const readerOf = (part: Part) => READERS[part] as (part: Part) => Promise<unknown>
+
+const questionOf = (part: Part) =>
+  [JSON.stringify(QUERIES[part]), readerOf(part), readerOf(part) === readerOf('casts') ? linksOf : ''].join('\n')
+
+const PARTS = Object.keys(FILES) as Part[]
 
 function countOf(value: unknown): number {
   return Array.isArray(value) ? value.length : Object.keys(value as object).length
@@ -380,8 +386,8 @@ export default {
     const meta = Bun.file(join(raw, 'meta.json'))
     const known = (await meta.exists()) ? ((await meta.json()) as Meta) : undefined
     const stale: Part[] = []
-    for (const part of Object.keys(FILES) as Part[]) {
-      if (known?.threshold !== MIN_POSTS || !(await fresh(join(raw, FILES[part]), days))) stale.push(part)
+    for (const part of PARTS) {
+      if (!recent(await receivedAt(join(raw, FILES[part]), questionOf(part)), days)) stale.push(part)
     }
     if (stale.length === 0) {
       console.log(`danbooru: raw files are under ${days} days old`)
@@ -389,25 +395,21 @@ export default {
     }
     requests = 0
     const fetched = new Map<Part, unknown>()
-    try {
-      for (const part of stale) fetched.set(part, await FETCHERS[part]())
-    } catch (error) {
-      const kept = await Promise.all(Object.values(FILES).map((file) => Bun.file(join(raw, file)).exists()))
-      if (!known || !kept.every(Boolean)) throw error
-      const reason = reasonOf(error)
-      console.log(`::warning::danbooru did not answer (${reason}); staging its raw files from ${known.date}`)
-      return
-    }
+    for (const part of stale) fetched.set(part, await readerOf(part)(part))
     const counts = { ...known?.counts } as Record<Part, number>
     for (const [part, value] of fetched) {
       await save(join(raw, FILES[part]), value)
+      await noteAsked(join(raw, FILES[part]), questionOf(part))
       counts[part] = countOf(value)
     }
-    const next: Meta = { host: HOST, date: new Date().toISOString(), threshold: MIN_POSTS, counts, requests }
+    const next: Meta = { host: HOST, date: new Date().toISOString(), counts, requests }
     await save(join(raw, 'meta.json'), next)
     console.log(
       `danbooru: ${counts.tags} character tags with ${MIN_POSTS}+ posts, ${counts.aliases} aliases, ${counts.wiki} wiki pages with other names, ${counts.lines} copyrights and ${counts.forms} characters under a broader tag, ${counts.casts} copyrights and ${counts.origins} characters whose page links others; ${requests} requests to ${HOST}`,
     )
+  },
+  async received(raw) {
+    return Math.min(...(await Promise.all(PARTS.map((part) => receivedAt(join(raw, FILES[part]), questionOf(part))))))
   },
   async dated(raw) {
     const meta = Bun.file(join(raw, 'meta.json'))

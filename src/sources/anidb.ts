@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, type NameKind, ref, type Source } from '../model.ts'
-import { downloadChanged } from '../net.ts'
+import { downloadChanged, receivedAt } from '../net.ts'
 
 const MIRROR = 'https://raw.githubusercontent.com/Anime-Lists/anime-lists/master/animetitles.xml'
 
@@ -66,6 +66,7 @@ const source: Source = {
   async fetch(raw, days) {
     await downloadChanged(MIRROR, join(raw, FILE), days)
   },
+  received: (raw) => receivedAt(join(raw, FILE)),
   async *stage(raw) {
     const file = Bun.file(join(raw, FILE))
     if (!(await file.exists())) {
