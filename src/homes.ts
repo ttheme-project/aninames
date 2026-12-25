@@ -1,3 +1,4 @@
+import { LEADING } from './alone.ts'
 import { ROLES } from './model.ts'
 
 export const FLOOR = 0.8
@@ -97,6 +98,7 @@ export interface Spot {
   line: number
   posts: number
   here?: number
+  share?: number
   guest?: boolean
 }
 
@@ -116,7 +118,8 @@ export function settledTiers(spots: readonly Spot[]): (spot: Spot) => number {
   const together = led(best)
   return (spot) => {
     if (alone(spot.tag) > 0 || together(spot.tag) >= LEAST_LEADS) return best(spot)
-    return spot.guest ? Math.max(1, spot.own) : spot.own
+    if (spot.guest) return Math.max(1, spot.own)
+    return (spot.share ?? 0) >= LEADING ? 0 : spot.own
   }
 }
 

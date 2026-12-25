@@ -40,6 +40,16 @@ test('a franchise with no narrower work is the closest one, however large', () =
   expect(closestWork(singer(249), heard)).toBe('tide_voices')
 })
 
+test('a small series that shares a crowded picture is no home, unless it is a part of the series on most posts', () => {
+  const koopa = drawn(72, ['harbor_series', 72], ['lantern_shoot', 25])
+  const sizes = new Map([
+    ['harbor_series', 90000],
+    ['lantern_shoot', 60],
+  ])
+  expect(closestWork(koopa, sizes, () => [])).toBe('harbor_series')
+  expect(closestWork(koopa, sizes, (tag) => (tag === 'lantern_shoot' ? ['harbor_series'] : []))).toBe('lantern_shoot')
+})
+
 test('a few posts that are mostly another work do not place a character', () => {
   expect(closestWork(drawn(7, ['touhou', 4]), new Map([['touhou', 900000]]))).toBeUndefined()
   expect(closestWork(drawn(7, ['touhou', 7]), new Map([['touhou', 900000]]))).toBe('touhou')
@@ -92,17 +102,17 @@ test('a tag drawn in other works stays off a character the larger tag already re
       staged('bangumi', {
         id: 'bangumi:1',
         kind: 'character',
-        names: [{ text: 'ネルネル', lang: 'ja', kind: 'official' }],
+        names: [{ text: 'ネル・ハーバー', lang: 'ja', kind: 'official' }],
       }),
       staged('danbooru', {
         id: 'danbooru:nell_(tidewater)',
         kind: 'character',
-        names: [{ text: 'ネルネル', lang: 'ja', kind: 'synonym' }],
+        names: [{ text: 'ネル・ハーバー', lang: 'ja', kind: 'synonym' }],
       }),
       staged('danbooru', {
         id: 'danbooru:nell_(moonlit_harbor)',
         kind: 'character',
-        names: [{ text: 'ネルネル', lang: 'ja', kind: 'synonym' }],
+        names: [{ text: 'ネル・ハーバー', lang: 'ja', kind: 'synonym' }],
       }),
     ],
     false,

@@ -64,6 +64,8 @@ export interface Entry {
   related?: Ref[]
   near?: Ref[]
   link?: string[]
+  cast?: Ref[]
+  from?: Ref[]
   labels?: string[]
   rank?: number
   adult?: boolean

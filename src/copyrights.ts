@@ -120,11 +120,23 @@ export function majorsOf(drawn: Drawn): string[] {
   return drawnAlso(drawn, MAJOR)
 }
 
-export function closestWork(drawn: Drawn, sizes: ReadonlyMap<string, number>): string | undefined {
-  if (majorsOf(drawn).length === 0) return undefined
+export function shareOf(drawn: Drawn, tag: string, sizes: ReadonlyMap<string, number>): number {
+  const size = sizes.get(tag)
+  const count = drawn.works.find(([work]) => work === tag)?.[1] ?? 0
+  return size ? Math.min(1, count / size) : 0
+}
+
+export function closestWork(
+  drawn: Drawn,
+  sizes: ReadonlyMap<string, number>,
+  lineOf?: (tag: string) => readonly string[],
+): string | undefined {
+  const majors = new Set(majorsOf(drawn))
+  if (majors.size === 0) return undefined
   const cosine = (tag: string, count: number) => count / Math.sqrt(drawn.posts * Math.max(sizes.get(tag) ?? 0, count))
   return drawn.works
     .filter(([, count]) => count >= LEAST_HOME * drawn.posts)
+    .filter(([tag]) => !lineOf || majors.has(tag) || lineOf(tag).some((up) => majors.has(up)))
     .sort(([a, x], [b, y]) => cosine(b, y) - cosine(a, x) || (a < b ? -1 : a > b ? 1 : 0))[0]?.[0]
 }
 

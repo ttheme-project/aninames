@@ -1,10 +1,21 @@
-import { LEAST_POSTS, type Person, seatOf, spellingsOf } from './alone.ts'
+import { isKnown, type Person, seatOf, soundsOf, spellingsOf } from './alone.ts'
 import type { Staged } from './build.ts'
-import { apart, type Copyrights, type Drawn, drawnAlso, majorsOf, NO_COPYRIGHTS, ownersOf } from './copyrights.ts'
+import {
+  apart,
+  type Copyrights,
+  type Drawn,
+  drawnAlso,
+  majorsOf,
+  NO_COPYRIGHTS,
+  ownersOf,
+  shareOf,
+} from './copyrights.ts'
 import {
   attachByTitleStart,
   closure,
   type Family,
+  LEAST_LETTERS,
+  LEAST_WITHIN,
   partsHeld,
   settleFamilies,
   type WorkGraph,
@@ -21,6 +32,7 @@ import { byText, outward } from './lineage.ts'
 import type { Entry, Kind, Name } from './model.ts'
 import { flat, foldLatin, hasKanji, japanese, latinKey, open, qualifiers, titleKey } from './text.ts'
 import { node, Union } from './union.ts'
+import { isStranger, seriesOf, sharedWorks, type Verdict, verdictOf, type Witness, witnessesOf } from './witness.ts'
 
 export const BANGUMI = 'bangumi'
 
@@ -52,13 +64,25 @@ const ALSO_DRAWN = 0.1
 
 const PART_WORKS = 40
 
+const LEAST_CAST = 3
+
 const STORE = 'steam:'
 
 const SERIES = /\s*(?:シリーズ|系列|시리즈|series)$/iu
 
 export const REASONS = {
   work: ['no-title', 'title-absent', 'year-off', 'ambiguous', 'sibling', 'split', 'unvouched', 'refused'],
-  character: ['no-key', 'work-absent', 'name-absent', 'out-of-scope', 'filtered', 'ambiguous', 'apart', 'refused'],
+  character: [
+    'no-key',
+    'work-absent',
+    'name-absent',
+    'out-of-scope',
+    'filtered',
+    'ambiguous',
+    'apart',
+    'stranger',
+    'refused',
+  ],
 } as const
 
 export type Reason = (typeof REASONS)[Kind][number]
@@ -190,6 +214,10 @@ function latinTitleOf(text: string, medium: Medium): string | undefined {
   if (japanese(base)) return undefined
   const key = foldLatin(base.normalize('NFKC')).replace(/[^\p{L}\p{N}]/gu, '')
   return /^[a-z0-9]{4,}$/.test(key) && /[a-z]/.test(key) ? `${medium}|latin|${key}` : undefined
+}
+
+function telling(name: string): boolean {
+  return [...name].length >= (japanese(name) ? LEAST_WITHIN : LEAST_LETTERS)
 }
 
 function coded(key: string): boolean {
@@ -543,8 +571,9 @@ function attachCharacters(
     return found
   }
   const inAny = (sets: readonly ReadonlySet<string>[]) => (work: string) => sets.some((set) => set.has(work))
+  const testify = witnessesOf(staged, copyrights)
   const majors = (found: Pending) => {
-    const all = [...new Set(found.copyrights.flatMap(majorsOf))]
+    const all = seriesOf(testify(found.tags))
     const broad = new Set(all.flatMap((tag) => outward(graph.above, tag)))
     return all.filter((tag) => !broad.has(tag))
   }
@@ -622,6 +651,63 @@ function attachCharacters(
       trace.tell(root, `${step}: ${target === null ? 'no name in reach' : (target ?? 'several candidates')}`)
     }
   }
+  const people = new Map<string, Set<string>>()
+  for (const [person, works] of appears) for (const work of works) remember(people, work, person)
+  const wides = new Map<string, Set<string>>()
+  const wideOf = (tags: readonly string[]) => {
+    const key = tags.join(' ')
+    const known = wides.get(key)
+    if (known) return known
+    const wide = [...tags, ...outward(graph.above, ...tags)].reduce(
+      (all, tag) => all.union(reachOf(tag)),
+      new Set<string>(),
+    )
+    wides.set(key, wide)
+    return wide
+  }
+  const ofSeries = [...families.keys()].reduce(
+    (all, id) => all.union(reachOf(id.slice(DANBOORU.length))),
+    new Set<string>(),
+  )
+  const castKnown = (tag: string) =>
+    new Set([...wideOf([tag])].flatMap((work) => [...(people.get(work) ?? [])])).size >= LEAST_CAST
+  const called = new Map(
+    staged.flatMap(({ entry }) =>
+      entry.family
+        ? [[entry.id.slice(DANBOORU.length), (entry.link ?? []).map((text) => flat(text)).filter(telling)] as const]
+        : [],
+    ),
+  )
+  const titled = (works: ReadonlySet<string>, names: readonly string[]) =>
+    names.length > 0 &&
+    [...works].some((work) =>
+      [...(graph.spoken.get(work) ?? [])].some((title) => names.some((name) => title.includes(name))),
+    )
+  const judged = (found: Pending, target: string) => {
+    const works = appearing(target)
+    const placed = !works.isDisjointFrom(ofSeries)
+    const testimony = testify(found.tags)
+    const heard = [...testimony.named].flatMap(([witness, tags]) => {
+      const speaking = [...tags].filter((tag) => placed || wideOf([tag]).size > 0)
+      return speaking.length > 0 ? [[witness, new Set(speaking)] as const] : []
+    })
+    return verdictOf({ ...testimony, named: new Map(heard) }, (tag) => {
+      const line = [tag, ...outward(graph.above, tag)]
+      return !wideOf([tag]).isDisjointFrom(works) || line.some((each) => titled(works, called.get(each) ?? []))
+    })
+  }
+  const ownTitle = (found: Pending, target: string) =>
+    titled(
+      appearing(target),
+      [...found.keys].flatMap(([key, level]) => {
+        const name = key.slice(key.indexOf('|') + 1).replaceAll(' ', '')
+        return level > 0 && holders.get(key)?.has(target) && telling(name) ? [name] : []
+      }),
+    )
+  const wholly = (found: Pending, target: string) =>
+    [...found.keys].some(([key, level]) => FULL.has(level) && holders.get(key)?.has(target))
+  const doubted: { root: string; found: Pending; target: string; tags: string[]; whole: boolean; verdict: Verdict }[] =
+    []
   for (const [root, found] of inOrder) {
     if (union.anchored(root)) continue
     const steps: Step[] = []
@@ -663,13 +749,35 @@ function attachCharacters(
         'bangumi-wide',
         pick({ ...found, keys }, false, () => true),
       )
+      if (target && found.drawn) {
+        const verdict = judged(found, target)
+        const whole = wholly(found, target)
+        if (ownTitle(found, target)) verdict.backed.push('name')
+        const unheard = verdict.backed.length === 0 && !found.plain && !whole
+        if (unheard || (verdict.backed.length === 0 && verdict.denied.length > 0)) {
+          doubted.push({ root, found, target, tags, whole, verdict })
+          trace?.reasons.set(root, 'stranger')
+          describe(root, found, steps, tags)
+          continue
+        }
+      }
     }
     place(root, found, target, () => characterMiss(found, steps, tags))
     describe(root, found, steps, tags)
   }
   const learned = learnedReach(held, appears)
-  const people = new Map<string, Set<string>>()
-  for (const [person, works] of appears) for (const work of works) remember(people, work, person)
+  const shared = sharedWorks(
+    doubted.flatMap(({ tags, target, whole }) => (whole ? [{ tags, works: appearing(target) }] : [])),
+  )
+  let strangers = 0
+  for (const { root, found, target, tags, whole, verdict } of doubted) {
+    const akin = [...appearing(target)].some((work) =>
+      tags.some((tag) => learned.get(tag)?.has(work) || shared.get(tag)?.has(work)),
+    )
+    const unheard = !found.plain && !whole
+    if (akin || !(unheard || isStranger(verdict, whole, tags.some(castKnown)))) place(root, found, target)
+    else strangers++
+  }
   const words = new Map<string, string[][]>()
   for (const [key, at] of holders) {
     if (!key.startsWith('latin|')) continue
@@ -714,8 +822,15 @@ function attachCharacters(
   const ranksOf = new Map<string, number>()
   const tagged = new Set<string>()
   const spelled = new Map<string, Set<string>>()
-  const spell = (root: string, names: readonly Name[]) =>
+  const sounding = new Map<string, Set<string>>()
+  const spell = (root: string, names: readonly Name[]) => {
     spelled.set(root, spellingsOf(names).union(spelled.get(root) ?? new Set()))
+    sounding.set(root, soundsOf(names).union(sounding.get(root) ?? new Set()))
+  }
+  const calledBy = (root: string) => ({
+    spelled: spelled.get(root) ?? new Set<string>(),
+    sounds: sounding.get(root) ?? new Set<string>(),
+  })
   for (const { source, entry } of staged) {
     if (entry.kind !== 'character' || entry.attach) continue
     const root = union.find(node('character', entry.id))
@@ -725,8 +840,6 @@ function attachCharacters(
     }
     if (source === 'danbooru' || source === BANGUMI) spell(root, entry.names)
   }
-  const wideOf = (tags: readonly string[]) =>
-    [...tags, ...outward(graph.above, ...tags)].reduce((all, tag) => all.union(reachOf(tag)), new Set<string>())
   const casts = new Map<string, Person[]>()
   const castIn = (tags: readonly string[]) => {
     const key = tags.join(' ')
@@ -735,7 +848,7 @@ function attachCharacters(
     const roots = new Set([...wideOf(tags)].flatMap((work) => [...(people.get(work) ?? [])]))
     const cast = [...roots].map((root) => ({
       root,
-      spelled: spelled.get(root) ?? new Set<string>(),
+      ...calledBy(root),
       get tagged() {
         return tagged.has(root)
       },
@@ -743,11 +856,28 @@ function attachCharacters(
     casts.set(key, cast)
     return cast
   }
+  const isCostume = (tag: string) => qualifiers(tag.replace(/_/g, ' ')).quals.length > 1
   const isForm = (tag: string) => outward(graph.forms, tag).length > 0
+  const standingOf = (found: Pending, tags: readonly string[], names: ReadonlySet<string>) => {
+    const { named } = testify(found.tags)
+    const line = new Set([...tags, ...outward(graph.above, ...tags)])
+    const near = (tag: string) => line.has(tag) || outward(graph.above, tag).some((up) => line.has(up))
+    const vouches = (witness: Witness) => [...(named.get(witness) ?? [])].some(near)
+    return {
+      posts: found.posts,
+      share: Math.max(
+        0,
+        ...found.copyrights.flatMap((drawn) => tags.map((tag) => shareOf(drawn, tag, copyrights.sizes))),
+      ),
+      vouched: (vouches('list') || vouches('page')) && !found.tags.some(isCostume),
+      comparable: !tags.some(castKnown) || [...names].some(japanese),
+    }
+  }
   let spared = 0
   for (const [root, found] of inOrder) {
     const tags = majors(found)
-    if (union.anchored(root) || found.posts < LEAST_POSTS || tags.length === 0 || found.tags.some(isForm)) continue
+    if (union.anchored(root) || tags.length === 0 || found.tags.some(isForm)) continue
+    if (!isKnown(standingOf(found, tags, spelled.get(root) ?? new Set()))) continue
     const also = [...new Set(found.copyrights.flatMap((drawn) => drawnAlso(drawn, ALSO_DRAWN)))]
     const full = new Map([...found.keys].filter(([, level]) => FULL.has(level)))
     const elsewhere = pick({ ...found, keys: full }, true, inAny(also.map(reachOf)))
@@ -756,7 +886,7 @@ function attachCharacters(
       tagged.add(union.find(root))
       continue
     }
-    const seat = seatOf(spelled.get(root) ?? new Set(), castIn(tags))
+    const seat = seatOf(calledBy(root), castIn(tags))
     if (seat === 'unsure') spared++
     else if (seat !== 'alone') {
       place(root, found, seat.of)
@@ -795,6 +925,7 @@ function attachCharacters(
   console.log(
     `build: ${graph.alone.size} characters Bangumi lacks are entities of their own, ${spared} left out as someone there may be them`,
   )
+  console.log(`build: kept ${strangers} tags off a namesake no witness places in their series`)
   console.log(`build: kept ${separate} tags off a character whose other tags are drawn in other works`)
   return attached
 }

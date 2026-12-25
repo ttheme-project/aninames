@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { calledAlone, seatOf, spellingsOf } from '../src/alone.ts'
+import { calledAlone, isKnown, seatOf, soundsOf, spellingsOf } from '../src/alone.ts'
 import type { Staged } from '../src/build.ts'
 import { NO_COPYRIGHTS } from '../src/copyrights.ts'
 import type { Entry, Ref } from '../src/model.ts'
@@ -159,8 +159,11 @@ test('a series no catalog names joins what stands for the tag of its name that h
 })
 
 test('a character joins the one of the cast spelled the same, stands alone when nobody is like it, and neither when unsure', () => {
-  const called = (...texts: string[]) => spellingsOf(texts.map((text) => ({ text, kind: 'synonym' })))
-  const person = (root: string, tagged: boolean, ...texts: string[]) => ({ root, tagged, spelled: called(...texts) })
+  const called = (...texts: string[]) => {
+    const names = texts.map((text) => ({ text, kind: 'synonym' as const }))
+    return { spelled: spellingsOf(names), sounds: soundsOf(names) }
+  }
+  const person = (root: string, tagged: boolean, ...texts: string[]) => ({ root, tagged, ...called(...texts) })
   const w = called('w (tide)')
   expect(seatOf(w, [person('1', false, 'W'), person('2', false, 'Wren')])).toEqual({ of: '1' })
   expect(seatOf(w, [person('1', true, 'W')])).toBe('unsure')
@@ -168,6 +171,18 @@ test('a character joins the one of the cast spelled the same, stands alone when 
   expect(seatOf(called('captain harbor'), [person('1', false, 'Nell Pike / Captain Harbor')])).toBe('unsure')
   expect(seatOf(called('captain harbor'), [person('1', true, 'Nell Pike / Captain Harbor')])).toBe('alone')
   expect(seatOf(called('港野ナギ'), [person('1', false, '港'), person('2', false, 'ナ')])).toBe('alone')
+  expect(seatOf(called('minatono nagi'), [person('1', false, 'ミナトノ・ナギ')])).toEqual({ of: '1' })
+  expect(seatOf(called('minatono nagi'), [person('1', true, 'ミナトノ・ナギ')])).toBe('alone')
+})
+
+test('a character is known by a hundred posts, by a leading part of its series, or by twenty and a page that lists it, if a namesake there could be told', () => {
+  const standing = { posts: 0, share: 0, vouched: false, comparable: true }
+  expect(isKnown({ ...standing, posts: 100, comparable: false })).toBe(true)
+  expect(isKnown({ ...standing, posts: 12, share: 0.15 })).toBe(true)
+  expect(isKnown({ ...standing, posts: 12, share: 0.15, comparable: false })).toBe(false)
+  expect(isKnown({ ...standing, posts: 20, vouched: true })).toBe(true)
+  expect(isKnown({ ...standing, posts: 19, vouched: true })).toBe(false)
+  expect(isKnown({ ...standing, posts: 99, share: 0.14 })).toBe(false)
 })
 
 test('a well drawn character Bangumi lacks is one of its own, which its costumes and what other sources call it join', () => {

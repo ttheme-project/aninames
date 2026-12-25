@@ -3,6 +3,7 @@ export interface Pair {
   ko: string
   ja: string
   kana: string
+  also: string[]
 }
 
 const HANGUL = /[가-힣]/
@@ -11,7 +12,13 @@ const JAPANESE = /[぀-ヿ㐀-鿿]/
 
 const KANA = /[぀-ヿ]/
 
-const DEFINITION = /^;\s*(.+?)\s*[(（](.+?)[)）]/
+const DEFINITION = /^;\s*(.+?)\s*((?:[(（].+?[)）]\s*)+)/
+
+const BRACKETED = /[(（](.+?)[)）]/g
+
+const CALLED = /^[가-힣]+(?:[ ·][가-힣]+)*$/
+
+const ROLE = new Set(['주인공', '본명', '별명', '남자', '여자', '남성', '여성'])
 
 const BOLD = /'''(\[\[[^\]]+\]\]|[^']{1,40})'''\s*[(（]([^)）]{1,80})[)）]/g
 
@@ -44,7 +51,7 @@ function japanesePart(text: string): string {
   return (unwrapped.split(/[,，、;/]|성우|CV|일본어/)[0] ?? '').replace(/^[\s:]+|[\s:]+$/g, '')
 }
 
-function* pairsOf(page: string, text: string): Iterable<Pair> {
+export function* pairsOf(page: string, text: string): Iterable<Pair> {
   const seen = new Set<string>()
   for (const match of text.matchAll(TEMPLATE)) {
     const fields: Record<string, string> = {}
@@ -57,19 +64,27 @@ function* pairsOf(page: string, text: string): Iterable<Pair> {
     const kana = fields.가나 ?? fields.kana ?? ''
     if (!HANGUL.test(ko) || !(ja || kana) || seen.has(ko)) continue
     seen.add(ko)
-    yield { page, ko, ja, kana }
+    yield { page, ko, ja, kana, also: [] }
   }
   for (const line of text.split('\n')) {
-    const found: [string, string][] = []
+    const found: [left: string, right: string, also: string[]][] = []
     const definition = DEFINITION.exec(line)
-    if (definition) found.push([definition[1] ?? '', definition[2] ?? ''])
-    for (const bold of line.matchAll(BOLD)) found.push([bold[1] ?? '', bold[2] ?? ''])
-    for (const [left, right] of found) {
+    if (definition) {
+      const brackets = [...(definition[2] ?? '').matchAll(BRACKETED)].map(([, inside = '']) => inside)
+      const at = Math.max(
+        0,
+        brackets.findIndex((inside) => JAPANESE.test(inside)),
+      )
+      const also = brackets.slice(0, at).map(clean)
+      found.push([definition[1] ?? '', brackets[at] ?? '', also.filter((name) => CALLED.test(name) && !ROLE.has(name))])
+    }
+    for (const bold of line.matchAll(BOLD)) found.push([bold[1] ?? '', bold[2] ?? '', []])
+    for (const [left, right, also] of found) {
       const ko = clean(left)
       const ja = japanesePart(right)
       if (!HANGUL.test(ko) || !JAPANESE.test(ja) || ko.length > 30 || seen.has(ko)) continue
       seen.add(ko)
-      yield { page, ko, ja, kana: '' }
+      yield { page, ko, ja, kana: '', also }
     }
   }
 }

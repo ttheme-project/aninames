@@ -537,6 +537,15 @@ test('who is drawn a thousand times in a series leads it with no role in a work 
   expect(settledTiers([guest])(guest)).toBe(1)
 })
 
+test('who takes up a leading part of a series with no lead by its story leads it, but no guest does', () => {
+  const mascots = [0.55, 0.15, 0.14].map((share) => ({ tag: 'harbor_drums', own: 2, line: 2, posts: 90, share }))
+  expect(mascots.map(settledTiers(mascots))).toEqual([0, 0, 2])
+  const told = { tag: 'harbor_drums', own: 0, line: 0, posts: 90, share: 0.05 }
+  expect([told, ...mascots].map(settledTiers([told, ...mascots]))).toEqual([0, 2, 2, 2])
+  const guest = { tag: 'quay', own: 2, line: 2, posts: 90, share: 0.9, guest: true }
+  expect(settledTiers([guest])(guest)).toBe(2)
+})
+
 test('a crossover of two series passes neither to the other, and one inside a series passes', () => {
   const names = linked([])
   for (const [work, title] of [

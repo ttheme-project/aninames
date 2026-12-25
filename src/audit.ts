@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { LEADING } from './alone.ts'
 import { FORMAT, manifestPaths, readManifest } from './client/format.ts'
 import { decode, Names } from './client/names.ts'
 import { fileSource, httpSource, type Source } from './client/source.ts'
+import { majorsOf, readCopyrights, shareOf } from './copyrights.ts'
 import { lineages } from './eval.ts'
 import { LAYERS, SPINE } from './model.ts'
 import { dated } from './pack.ts'
@@ -39,6 +41,12 @@ const LEAST_LINEAGES = 0.9
 const LEADS_READ = 60
 
 const LEAST_FIRST = 0.88
+
+const LEAST_SHOWN = 0.85
+
+const COUNTED_SERIES = 100
+
+const COUNTED_POSTS = 20
 
 const MOST_DAYS_BEHIND = 14
 
@@ -216,6 +224,38 @@ async function lostRanking(dir: string): Promise<string[]> {
   return first < total * LEAST_FIRST ? [`only ${first} of ${total} sampled queries find their entity first`] : []
 }
 
+export async function principals(dir: string): Promise<{ total: number; missing: string[] }> {
+  const { characters, sizes } = await readCopyrights()
+  const db = new Database(join(dir, `${SPINE}.sqlite`), { readonly: true })
+  const shown = new Set(
+    db
+      .query<{ seat: string }, []>(
+        `SELECT substr(r.ref, 10) || ' ' || s.tag AS seat FROM refs r
+         JOIN (SELECT entity, tag FROM homes UNION SELECT entity, tag FROM copyrights) s ON s.entity = r.entity
+         WHERE r.ref GLOB 'danbooru:*' AND r.entity GLOB 'c/*'`,
+      )
+      .all()
+      .map(({ seat }) => seat),
+  )
+  db.close()
+  const seats = [...characters].flatMap(([character, drawn]) =>
+    drawn.posts < COUNTED_POSTS
+      ? []
+      : majorsOf(drawn)
+          .filter((tag) => (sizes.get(tag) ?? 0) >= COUNTED_SERIES && shareOf(drawn, tag, sizes) >= LEADING)
+          .map((tag) => `${character} ${tag}`),
+  )
+  return { total: seats.length, missing: seats.filter((seat) => !shown.has(seat)) }
+}
+
+async function lostPrincipals(dir: string): Promise<string[]> {
+  const { total, missing } = await principals(dir)
+  console.log(`audit: ${total - missing.length} of ${total} who take up a leading part of a series are in its cast`)
+  return missing.length > total * (1 - LEAST_SHOWN)
+    ? [`${missing.length} of ${total} who take up a leading part of a series are not in its cast`]
+    : []
+}
+
 async function lostLeads(names: Client): Promise<string[]> {
   const failed: string[] = []
   for (const [tag = '', wanted = ''] of await rows('leads.tsv')) {
@@ -300,6 +340,7 @@ export async function audit(dir: string, previous?: string, published: readonly 
     ...(await brokenRules(dir)),
     ...(await lostIds(dir)),
     ...(await lostTags(dir)),
+    ...(await lostPrincipals(dir)),
     ...(await lostRanking(dir)),
   )
   const source: Source = fileSource(site)

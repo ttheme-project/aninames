@@ -11,6 +11,7 @@ import {
   ownersOf,
   readCopyrights,
   renamed,
+  shareOf,
   upToDate,
 } from './copyrights.ts'
 import {
@@ -669,7 +670,7 @@ function homesOf(
   union: Union,
   entities: Map<string, Entity>,
   parents: ReadonlyMap<string, ReadonlySet<string>>,
-  { links }: WorkGraph,
+  { links, alone }: WorkGraph,
   families: ReadonlyMap<string, number | null>,
   spread: ReadonlyMap<string, ReadonlySet<string>>,
   { above: broader, lines }: Lineage,
@@ -752,6 +753,7 @@ function homesOf(
   }
   const chosen: {
     id: string
+    settled: string | undefined
     quals: string[]
     voted: Set<string>
     choice: Choice | undefined
@@ -794,9 +796,10 @@ function homesOf(
     }
     const choice = chosenOf(appearances, fits, postsOf)
     const drawn = drawnBy(new Map(tagged), copyrights)
-    if (quals.length === 0 && !choice && !drawn) continue
+    const settled = alone.get(root)?.[0]
+    if (quals.length === 0 && !choice && !drawn && !settled) continue
     const voted = new Set(appearances.flatMap((appearance) => [...appearance.tags.keys()]))
-    chosen.push({ id: entity.id, quals, voted, choice, posts: best, roles, drawn })
+    chosen.push({ id: entity.id, settled, quals, voted, choice, posts: best, roles, drawn })
     const qual = quals[0]
     const found = choice?.tag
     if (qual && found) {
@@ -821,13 +824,13 @@ function homesOf(
   }
   const homes = new Map<string, Home>()
   const seated: { id: string; posts: number | null; spots: Spot[] }[] = []
-  for (const { id, quals, voted, choice, posts: count, roles, drawn } of chosen) {
+  for (const { id, settled, quals, voted, choice, posts: count, roles, drawn } of chosen) {
     const named = quals.map((qual) => direct.get(qual)).find(Boolean)
     const taught = quals
       .map((qual) => learned.get(qual))
       .find((tag) => tag !== undefined && (voted.size === 0 || voted.has(tag)))
-    const closest = drawn && closestWork(drawn, copyrights.sizes)
-    const tag = closest ?? homeOf(choice, named, taught)
+    const closest = drawn && closestWork(drawn, copyrights.sizes, (at) => outward(broader, at))
+    const tag = closest ?? settled ?? homeOf(choice, named, taught)
     if (!tag) continue
     const tierIn = (at: string) => {
       const size = (work: string) => (tagsUp(work).has(at) ? (collected.get(work) ?? 0) : undefined)
@@ -844,7 +847,8 @@ function homesOf(
     const spots = [...homes.union(new Set(mostly))].map((at) => {
       const own = tierIn(at)
       const guest = !homes.has(at)
-      return { tag: at, own, line: line.includes(at) ? best : own, posts: count ?? 0, here: hereIn(at), guest }
+      const share = drawn ? shareOf(drawn, at, copyrights.sizes) : 0
+      return { tag: at, own, line: line.includes(at) ? best : own, posts: count ?? 0, here: hereIn(at), share, guest }
     })
     seated.push({ id, posts: count, spots })
   }

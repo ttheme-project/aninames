@@ -16,11 +16,11 @@ const LATIN_TITLE = 4
 
 const MARKS = /[∀√∞≡≠≒∽∇∴]/gu
 
-const LEAST_LETTERS = 5
+export const LEAST_LETTERS = 5
 
 const LEAST_NAME = 2
 
-const LEAST_WITHIN = 3
+export const LEAST_WITHIN = 3
 
 const YEAR = /^\d{4}$/
 

@@ -44,6 +44,9 @@ const FILES = {
   renames: 'renames.json',
   lines: 'lines.json',
   forms: 'forms.json',
+  casts: 'casts.json',
+  rosters: 'rosters.json',
+  origins: 'origins.json',
 } as const
 
 type Part = keyof typeof FILES
@@ -78,6 +81,11 @@ interface WikiRow extends Row {
   other_names: string[]
 }
 
+interface BodyRow extends Row {
+  title: string
+  body: string
+}
+
 interface Query {
   path: string
   search: Record<string, string>
@@ -98,6 +106,16 @@ const implied = (category: number): Query => ({
   path: '/tag_implications.json',
   search: { 'search[status]': 'active', 'search[consequent_tag][category]': `${category}` },
   only: 'id,antecedent_name,consequent_name',
+})
+
+const described = (category: number, least: number): Query => ({
+  path: '/wiki_pages.json',
+  search: {
+    'search[is_deleted]': 'false',
+    'search[tag][category]': `${category}`,
+    'search[tag][post_count]': `>=${least}`,
+  },
+  only: 'id,title,body',
 })
 
 const QUERIES: Record<Part, Query> = {
@@ -135,6 +153,13 @@ const QUERIES: Record<Part, Query> = {
   renames: aliased(COPYRIGHT, MIN_WORK_POSTS),
   lines: implied(COPYRIGHT),
   forms: implied(CHARACTER),
+  casts: described(COPYRIGHT, MIN_WORK_POSTS),
+  rosters: {
+    path: '/wiki_pages.json',
+    search: { 'search[is_deleted]': 'false', 'search[title_normalize]': 'list_of_*characters*' },
+    only: 'id,title,body',
+  },
+  origins: described(CHARACTER, MIN_POSTS),
 }
 
 let requests = 0
@@ -218,6 +243,20 @@ async function impliedOf(part: 'lines' | 'forms'): Promise<Record<string, string
   return Object.fromEntries([...broader].sort(([a], [b]) => a.localeCompare(b)))
 }
 
+export function linksOf(body: string): string[] {
+  const targets = [...body.matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)]
+  return [...new Set(targets.map(([, target = '']) => target.trim().toLowerCase().replace(/\s+/g, '_')))]
+}
+
+async function linkedFrom(part: 'casts' | 'rosters' | 'origins'): Promise<Record<string, string[]>> {
+  const linked = new Map<string, string[]>()
+  await collect<BodyRow>(part, ({ title, body }) => {
+    const links = linksOf(body)
+    if (links.length > 0) linked.set(title, links)
+  })
+  return Object.fromEntries([...linked].sort(([a], [b]) => a.localeCompare(b)))
+}
+
 const FETCHERS: Record<Part, () => Promise<unknown>> = {
   tags: () => tagsOf('tags'),
   works: () => tagsOf('works'),
@@ -227,6 +266,9 @@ const FETCHERS: Record<Part, () => Promise<unknown>> = {
   wiki: () => pagesOf('wiki'),
   lines: () => impliedOf('lines'),
   forms: () => impliedOf('forms'),
+  casts: () => linkedFrom('casts'),
+  rosters: () => linkedFrom('rosters'),
+  origins: () => linkedFrom('origins'),
 }
 
 function countOf(value: unknown): number {
@@ -288,12 +330,21 @@ function synonymsOf(aliases: Readonly<Record<string, string>>): Map<string, stri
   return synonyms
 }
 
+function linkedTo(
+  tags: readonly Tag[],
+  aliases: Readonly<Record<string, string>>,
+): (links: readonly string[]) => string[] {
+  const known = new Set(tags.flatMap((tag) => (tag.is_deprecated ? [] : [tag.name])))
+  return (links) => [...new Set(links.map((link) => aliases[link] ?? link).filter((link) => known.has(link)))]
+}
+
 function entryOf(
   tag: Tag,
   synonyms: string[],
   others: string[],
   owners: Map<string, string[]>,
   broader: readonly string[],
+  origins: readonly string[],
 ): Entry {
   const seen = new Set<string>()
   const names: Name[] = []
@@ -319,6 +370,7 @@ function entryOf(
   if (synonyms.length > 0) entry.refs = refsOf(synonyms)
   if (broader.length > 0) entry.within = refsOf(broader)
   if (link.length > 0) entry.link = link
+  if (origins.length > 0) entry.from = refsOf(origins)
   return entry
 }
 
@@ -356,7 +408,7 @@ export default {
     const next: Meta = { host: HOST, date: new Date().toISOString(), threshold: MIN_POSTS, counts, requests }
     await save(join(raw, 'meta.json'), next)
     console.log(
-      `danbooru: ${counts.tags} character tags with ${MIN_POSTS}+ posts, ${counts.aliases} aliases, ${counts.wiki} wiki pages with other names, ${counts.lines} copyrights and ${counts.forms} characters under a broader tag; ${requests} requests to ${HOST}`,
+      `danbooru: ${counts.tags} character tags with ${MIN_POSTS}+ posts, ${counts.aliases} aliases, ${counts.wiki} wiki pages with other names, ${counts.lines} copyrights and ${counts.forms} characters under a broader tag, ${counts.casts} copyrights and ${counts.origins} characters whose page links others; ${requests} requests to ${HOST}`,
     )
   },
   async dated(raw) {
@@ -369,15 +421,22 @@ export default {
     const synonyms = synonymsOf(await read<Record<string, string>>(raw, 'aliases'))
     const owners = ownersOf(wiki)
     const forms = await read<Record<string, string[]>>(raw, 'forms')
+    const works = (await read<Tag[]>(raw, 'works')).filter((tag) => !tag.is_deprecated && !META.has(tag.name))
+    const renamed = await read<Record<string, string>>(raw, 'renames')
+    const origins = await read<Record<string, string[]>>(raw, 'origins')
+    const originsOf = linkedTo(works, renamed)
     for (const tag of tags) {
       if (tag.is_deprecated) continue
       const others = wiki.get(tag.name) ?? []
-      yield entryOf(tag, synonyms.get(tag.name) ?? [], others, owners, forms[tag.name] ?? [])
+      const from = originsOf(origins[tag.name] ?? [])
+      yield entryOf(tag, synonyms.get(tag.name) ?? [], others, owners, forms[tag.name] ?? [], from)
     }
-    const renames = synonymsOf(await read<Record<string, string>>(raw, 'renames'))
+    const renames = synonymsOf(renamed)
+    const casts = await read<Record<string, string[]>>(raw, 'casts')
+    const rosters = await read<Record<string, string[]>>(raw, 'rosters')
+    const castOf = linkedTo(tags, await read<Record<string, string>>(raw, 'aliases'))
     const lines = await read<Record<string, string[]>>(raw, 'lines')
     const titles = new Map(Object.entries(await read<Record<string, string[]>>(raw, 'titles')))
-    const works = (await read<Tag[]>(raw, 'works')).filter((tag) => !tag.is_deprecated && !META.has(tag.name))
     const bases = new Map<string, number>()
     for (const tag of works) {
       const key = flat(qualifiers(display(tag.name)).base)
@@ -414,6 +473,9 @@ export default {
       const broader = lines[tag.name]
       if (broader) entry.within = refsOf(broader)
       if (link.length > 0) entry.link = link
+      const links = casts[tag.name] ?? []
+      const cast = castOf([...links, ...links.flatMap((page) => rosters[page] ?? [])])
+      if (cast.length > 0) entry.cast = refsOf(cast)
       yield entry
     }
   },

@@ -38,7 +38,7 @@ Popularity is Bangumi's alone since the spine, so namesakes reorder: `sakura` pu
 
 ### 7. Floors in the audit follow the data
 
-`mise run eval` reports, without counting them, which of ttheme's tags resolve (`tests/ttheme.tsv`, 139 of 139) and the homes of ttheme's commons (`tests/homes.tsv`, 168 right and none wrong). `mise run audit` holds the floors a release must clear: 95% of the tags, 130 right homes and at most 5 wrong, the leads of 17 casts (`tests/leads.tsv`) and 88% of the probe sample found first (90.1% on 2026-12-11, with the forms of a name and a work's title, which are nearly always found, in the sample). They are set just under today's figures, so a source's own drift may trip them; raise or lower them when one does, with what changed in the commit. `tests/probe.json` was redrawn for the Bangumi ids, so probe figures before 2026-11-01 are on another sample.
+`mise run eval` reports, without counting them, which of ttheme's tags resolve (`tests/ttheme.tsv`, 139 of 139) and the homes of ttheme's commons (`tests/homes.tsv`, 168 right and none wrong). `mise run audit` holds the floors a release must clear: 95% of the tags, 130 right homes and at most 5 wrong, the leads of 20 casts (`tests/leads.tsv`) and 88% of the probe sample found first (90.1% on 2026-12-11, with the forms of a name and a work's title, which are nearly always found, in the sample). They are set just under today's figures, so a source's own drift may trip them; raise or lower them when one does, with what changed in the commit. `tests/probe.json` was redrawn for the Bangumi ids, so probe figures before 2026-11-01 are on another sample.
 
 - Effort: small each time.
 
@@ -118,8 +118,11 @@ A table of each tag's works in the tag's order, with what a list shows (a name p
 
 Since 2026-12-23 a well drawn character Bangumi lacks is an entity of its own, and one drawn a thousand times leads its series (README, Casts). Seen and left:
 
-- **190 characters are left out since someone in the series may be them.** By eye about half are: Iron Man is Bangumi's トニー・スターク, whom another tag has, and `captain_america` its Steven Rogers. The rest are namesakes, such as `zero_(mega_man)` beside the ゼロ of Mega Man Zero. A person can say which in `authority/works/`.
-- **A tag made after 2025-10-05 has no counts**, since the public copy of Danbooru's posts ends there, so its character is neither settled nor a lead by what is drawn.
+- **373 characters are left out since someone in the series may be them.** By eye about half are: Iron Man is Bangumi's トニー・スターク, whom another tag has, and `captain_america` its Steven Rogers. The rest are namesakes, such as `zero_(mega_man)` beside the ゼロ of Mega Man Zero. A person can say which in `authority/works/`.
+- **A tag made after 2025-10-05 has no counts**, since the public copy of Danbooru's posts ends there. Its series now comes from the wiki and its qualifier, but it is no lead by what is drawn.
+- **8% of those with 15% of a series' posts are still not in its cast** (697 of 8,755 on 2026-12-25; 20% before the witnesses). Most have no Japanese name in a series Bangumi has a cast for (`giselle_collette_vingt`), so they may already be there under one.
+- **About one in ten of the 3,232 joins the witnesses cut was right**, by eye over 95 of them: mostly someone Bangumi knows only by a guest part (周防パトラ in ハミダシクリエイティブ) or in a work its series does not reach (`ia_(vocaloid)`). They stay in the cast of their series as characters of their own, without Bangumi's names.
+- **The four floors are read off this data**: 15% and 20 posts, three names and a third. `mise run audit` holds the result, 85% of those with 15% of a series' posts in its cast (92% on 2026-12-25), not the floors.
 - **A character of its own seldom has a Korean name or a picture.** Danbooru's wiki lists Korean names for few, and pictures come from Bangumi or AniList by id. Korean Wikipedia's 카아이 유키 has no link its Japanese name can be read from.
 - **A thousand posts is one bar for every series.** It suits the large ones; one whose best is drawn 900 times gains nothing by it and keeps the leads its story gives.
 - Effort: small each.

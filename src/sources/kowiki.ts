@@ -358,6 +358,7 @@ export default {
       if (!item) continue
       const link = [pair.ja, pair.kana].filter(Boolean)
       const names: Name[] = [{ text: pair.ko, lang: 'ko', kind: 'official' }]
+      for (const text of pair.also) names.push({ text, lang: 'ko', kind: 'synonym' })
       if (pair.ja) names.push({ text: pair.ja, lang: 'ja', kind: 'synonym' })
       if (pair.kana && isKana(pair.kana)) names.push({ text: pair.kana, lang: 'ja', kind: 'reading' })
       yield {
