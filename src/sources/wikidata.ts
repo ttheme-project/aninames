@@ -2,7 +2,7 @@ import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Entry, Kind, Name, Namespace, Nature, Ref, Source } from '../model.ts'
 import { ref } from '../model.ts'
-import { reasonOf, request, sleep } from '../net.ts'
+import { fresh, reasonOf, request, sleep } from '../net.ts'
 
 const MOST_WAIT = 120
 
@@ -438,7 +438,9 @@ async function save(raw: string, query: string, file: string, endpoint: Endpoint
   return { file, endpoint: endpoint.name, url: endpoint.url, at, seconds, rows }
 }
 
-async function fetchAll(raw: string): Promise<void> {
+async function fetchAll(raw: string, days: number): Promise<void> {
+  const known = await Promise.all(QUERIES.map(({ file }) => fresh(join(raw, `${file}.json`), days)))
+  if (known.every(Boolean)) return
   const answers: Answer[] = []
   const misses: Miss[] = []
   let endpoints = ENDPOINTS

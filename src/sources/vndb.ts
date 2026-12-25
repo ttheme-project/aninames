@@ -3,7 +3,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
 import { type Entry, type Name, type NameKind, type Ref, ROLES, type Role, ref, type Source } from '../model.ts'
-import { download, request } from '../net.ts'
+import { download, fresh, request } from '../net.ts'
 import { flat, hasHangul, hasKanji } from '../text.ts'
 
 const BASE = 'https://dl.vndb.org/dump/'
@@ -412,10 +412,12 @@ export default {
   name: 'vndb',
   layer: 'core',
   license: 'ODbL-1.0 AND DbCL-1.0',
-  async fetch(raw) {
-    const dump = await latest()
+  async fetch(raw, days) {
     const known = await readMeta(raw)
-    if (known?.dump === dump && FILES.every((file) => known.files.includes(file))) return
+    const whole = known && FILES.every((file) => known.files.includes(file))
+    if (whole && (await fresh(join(raw, 'meta.json'), days))) return
+    const dump = await latest()
+    if (whole && known.dump === dump) return
     for (const stale of await readdir(raw)) {
       if (/^vndb-db-.*\.tar\.zst(\.part)?$/.test(stale) && stale !== dump) await rm(join(raw, stale))
     }

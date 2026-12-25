@@ -7,13 +7,14 @@ import { compare } from './compare.ts'
 import { evaluate } from './eval.ts'
 import { chunk, DOMAIN } from './files.ts'
 import { writeHan } from './han.ts'
+import { pull, refresh, stageKept, WEEK } from './kept.ts'
 import { LAYERS, type Layer } from './model.ts'
 import { pack } from './pack.ts'
 import { probe } from './probe.ts'
 import { Index } from './search.ts'
 import { silver } from './silver.ts'
 import { pick } from './sources/index.ts'
-import { rawDir, writeStage } from './stage.ts'
+import { rawDir } from './stage.ts'
 
 async function main(argv: string[]): Promise<void> {
   const [verb, ...rest] = argv
@@ -22,17 +23,25 @@ async function main(argv: string[]): Promise<void> {
       for (const source of await pick(rest)) {
         const started = performance.now()
         await mkdir(rawDir(source), { recursive: true })
-        await source.fetch(rawDir(source))
+        await source.fetch(rawDir(source), WEEK)
         console.log(`fetched ${source.name} in ${((performance.now() - started) / 1000).toFixed(1)} s`)
       }
       return
     case 'stage':
       for (const source of await pick(rest)) {
         const started = performance.now()
-        const count = await writeStage(source)
+        const count = await stageKept(source)
         console.log(`staged ${source.name}: ${count} entries in ${((performance.now() - started) / 1000).toFixed(1)} s`)
       }
       return
+    case 'pull':
+      await pull(rest[0])
+      return
+    case 'refresh': {
+      const names = rest.filter((arg) => arg !== '--all')
+      await refresh(await pick(names), names.length < rest.length ? 0 : WEEK)
+      return
+    }
     case 'build':
       await build()
       return

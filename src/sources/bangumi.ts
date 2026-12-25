@@ -10,7 +10,7 @@ import {
   ref,
   type Source,
 } from '../model.ts'
-import { download, json } from '../net.ts'
+import { download, fresh, json } from '../net.ts'
 import { flat, hasHangul, hasKanji, isKana } from '../text.ts'
 
 const LATEST = 'https://raw.githubusercontent.com/bangumi/Archive/master/aux/latest.json'
@@ -374,11 +374,12 @@ const source: Source = {
   name: 'bangumi',
   layer: 'unlicensed',
   license: 'unstated (Bangumi Archive)',
-  async fetch(raw) {
-    const asset = await json<Asset>(LATEST)
+  async fetch(raw, days) {
     const marker = Bun.file(join(raw, 'meta.json'))
     const known = (await marker.exists()) ? ((await marker.json()) as { asset: string }) : undefined
     const present = await Promise.all(FILES.map((file) => Bun.file(join(raw, file)).exists()))
+    if (present.every(Boolean) && (await fresh(join(raw, 'meta.json'), days))) return
+    const asset = await json<Asset>(LATEST)
     if (known?.asset === asset.name && present.every(Boolean)) return
     const zip = join(raw, asset.name)
     if (!(await Bun.file(zip).exists())) await download(asset.browser_download_url, zip)

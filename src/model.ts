@@ -81,7 +81,9 @@ export interface Source {
   name: string
   layer: Layer
   license: string
-  fetch(raw: string): Promise<void>
+  local?: boolean
+  version?(raw?: string): Promise<string | undefined>
+  fetch(raw: string, days: number): Promise<void>
   stage(raw: string): AsyncIterable<Entry> | Iterable<Entry>
   dated?(raw: string): Promise<string | undefined>
 }

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Ref, ref, type Source } from '../model.ts'
-import { download, fresh } from '../net.ts'
+import { downloadChanged } from '../net.ts'
 
 const URL = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json'
 
@@ -38,10 +38,8 @@ const source: Source = {
   name: 'fribb',
   layer: 'unlicensed',
   license: 'unstated (Fribb/anime-lists)',
-  async fetch(raw) {
-    const path = join(raw, FILE)
-    if (await fresh(path, 7)) return
-    await download(URL, path)
+  async fetch(raw, days) {
+    await downloadChanged(URL, join(raw, FILE), days)
   },
   async *stage(raw) {
     const file = Bun.file(join(raw, FILE))

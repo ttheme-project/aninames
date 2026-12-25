@@ -12,6 +12,14 @@ run = "bun src/cli.ts fetch"
 description = "parse raw data into .cache/stage/<source>.jsonl (or only the sources named)"
 run = "bun src/cli.ts stage"
 
+[tasks.pull]
+description = "take the sources as the last release parsed them, so a build here starts from what it was built from"
+run = "bun src/cli.ts pull"
+
+[tasks.refresh]
+description = "fetch and parse the sources that are a week old or whose parser changed: mise run refresh [--all] [source…] (--all asks every source for something newer)"
+run = "bun src/cli.ts refresh"
+
 [tasks.build]
 description = "merge the staged sources into one SQLite file per layer in dist/"
 run = "bun src/cli.ts build"

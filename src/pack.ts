@@ -1,5 +1,6 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { keep, keptOf } from './kept.ts'
 import { LAYERS, type Layer, type Source } from './model.ts'
 import { pick } from './sources/index.ts'
 import { rawDir } from './stage.ts'
@@ -12,7 +13,7 @@ export const TERMS =
 export async function dated(sources: Source[]): Promise<Map<string, string>> {
   const days = new Map<string, string>()
   for (const source of sources) {
-    const day = await source.dated?.(rawDir(source))
+    const day = (await keptOf(source.name))?.dated ?? (await source.dated?.(rawDir(source)))
     if (day) days.set(source.name, day)
   }
   return days
@@ -33,6 +34,8 @@ export async function notice(): Promise<string> {
     TERMS,
     '',
     ...(await licenses()).flatMap(([layer, lines]) => [`## ${layer}`, '', ...lines.map((line) => `- ${line}`), '']),
+    'A `<source>.jsonl.zst` or `<source>.tar.gz` is what one source above gave for this build, under its own terms.',
+    '',
   ].join('\n')
 }
 
@@ -53,6 +56,7 @@ export async function pack(dir: string): Promise<void> {
     await Bun.write(join(target, `${name}.zst`), packed)
     note(name, data.byteLength, packed.byteLength)
   }
+  console.log(`pack: kept what the sources were parsed into, ${((await keep(target)) / 1e6).toFixed(1)} MB`)
   await Bun.write(join(target, 'NOTICE.md'), await notice())
   console.log(`pack: ${(before / 1e6).toFixed(0)} MB → ${(after / 1e6).toFixed(0)} MB in ${target}`)
 }

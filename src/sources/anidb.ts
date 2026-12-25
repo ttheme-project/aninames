@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, type NameKind, ref, type Source } from '../model.ts'
-import { download, fresh } from '../net.ts'
+import { downloadChanged } from '../net.ts'
 
 const MIRROR = 'https://raw.githubusercontent.com/Anime-Lists/anime-lists/master/animetitles.xml'
 
@@ -63,12 +63,8 @@ const source: Source = {
   name: 'anidb',
   layer: 'unlicensed',
   license: 'unstated (AniDB titles via Anime-Lists mirror)',
-  async fetch(raw) {
-    const path = join(raw, FILE)
-    if (await fresh(path, 7)) {
-      return
-    }
-    await download(MIRROR, path)
+  async fetch(raw, days) {
+    await downloadChanged(MIRROR, join(raw, FILE), days)
   },
   async *stage(raw) {
     const file = Bun.file(join(raw, FILE))

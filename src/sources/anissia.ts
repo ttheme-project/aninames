@@ -25,9 +25,9 @@ const anissia: Source = {
   layer: 'unlicensed',
   license: 'unstated (Anissia API)',
 
-  async fetch(raw) {
+  async fetch(raw, days) {
     const path = join(raw, 'anime.json')
-    if (await fresh(path, 1)) {
+    if (await fresh(path, days)) {
       return
     }
     const all = new Map<number, Anime>()

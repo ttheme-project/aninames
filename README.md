@@ -89,7 +89,9 @@ Built: 122,542 works and 213,713 characters of Bangumi's, 2,040 copyright tags n
 
 ## Releases
 
-`.github/workflows/release.yml` fetches every source, builds, packs and chunks every Sunday (and on demand), audits what it built (`eval`, then `mise run audit`: file hashes, row counts against the previous release's `stats.json`, frozen ids, and this client and the published one reading the new files), and only then publishes the files as a `data-<date>` release, keeping the four latest, and deploys `dist/site` to GitHub Pages as the static index. A run that fails before that publishes nothing and the last good site stays live. A source that does not answer does not fail it when its last answer can be staged (Danbooru, Wikidata): the release notes then say the day that data is from, and the audit warns once it is two weeks behind the build. The latest release is always at `https://github.com/ttheme-project/aninames/releases/latest/download/<file>`; ttheme searches the static index through the client.
+`.github/workflows/release.yml` refreshes the sources, builds, packs and chunks every Sunday (and on demand), audits what it built (`eval`, then `mise run audit`: file hashes, row counts against the previous release's `stats.json`, frozen ids, and this client and the published one reading the new files), and only then publishes the files as a `data-<date>` release, keeping the four latest, and deploys `dist/site` to GitHub Pages as the static index. A run that fails before that publishes nothing and the last good site stays live. A source that does not answer does not fail it when its last answer can be staged (Danbooru, Wikidata): the release notes then say the day that data is from, and the audit warns once it is two weeks behind the build. The latest release is always at `https://github.com/ttheme-project/aninames/releases/latest/download/<file>`; ttheme searches the static index through the client.
+
+A release keeps what each source was parsed into (`<source>.jsonl.zst`) and `kept.json`, which says when it was fetched, by which parser and, where the server gives one, of which version. The next release starts from them: on demand it fetches only what is a week old, and every Sunday it asks every source again. Korean Wikipedia, 1.4 GB that change once a month, is asked by ETag and neither sent nor parsed again until they do. A parser is a source's module and all it imports, so an edit to either parses anew. The raw answers of Danbooru, Wikidata and Anissia, which take minutes to ask for, are kept too, and stand in for a week they do not answer. `mise run pull` brings the same files here, so a build here starts from what the live one was built from, with no account at Danbooru.
 
 `.github/workflows/publish.yml` publishes the client to npm with trusted publishing when `package.json`'s version is one npm does not have.
 
@@ -141,8 +143,8 @@ It tries TMDB, an AniList banner, Steam and IGDB, then a visual novel's widest V
 ## Development
 
 ```sh
-mise run fetch    # download raw data into .cache/raw
-mise run stage    # parse it into .cache/stage/*.jsonl
+mise run pull     # take the sources as the last release parsed them, into .cache/stage
+mise run refresh  # or fetch and parse those a week old, or whose parser changed (--all asks for newer ones)
 mise run build    # write dist/core.sqlite, dist/kowiki.sqlite, dist/unlicensed.sqlite
 mise run search 고토 히토리
 mise run eval     # golden queries and the ttheme cast

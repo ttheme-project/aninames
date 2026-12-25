@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, ref, type Source } from '../model.ts'
-import { download, fresh } from '../net.ts'
+import { downloadChanged, versionHeld, versionOf } from '../net.ts'
 import { hasHangul, isKana } from '../text.ts'
 import { castPairs } from './cast.ts'
 
@@ -9,8 +9,6 @@ const BASE = 'https://dumps.wikimedia.org/kowiki/latest'
 const TABLES = ['page', 'redirect', 'page_props'] as const
 
 type Table = (typeof TABLES)[number]
-
-const FRESH_DAYS = 7
 
 const MAX_HOPS = 4
 
@@ -282,15 +280,17 @@ export default {
   name: 'kowiki',
   layer: 'kowiki',
   license: 'CC BY-SA 4.0',
-  async fetch(raw) {
+  async version(raw) {
+    if (raw) return versionHeld([...TABLES.map((table) => fileOf(raw, table)), join(raw, ARTICLES)])
+    return versionOf(
+      [...TABLES.map((table) => `${table}.sql.gz`), ARTICLES].map((file) => `${BASE}/kowiki-latest-${file}`),
+    )
+  },
+  async fetch(raw, days) {
     for (const table of TABLES) {
-      const path = fileOf(raw, table)
-      if (await fresh(path, FRESH_DAYS)) continue
-      await download(`${BASE}/kowiki-latest-${table}.sql.gz`, path)
+      await downloadChanged(`${BASE}/kowiki-latest-${table}.sql.gz`, fileOf(raw, table), days)
     }
-    if (!(await fresh(join(raw, ARTICLES), FRESH_DAYS))) {
-      await download(`${BASE}/kowiki-latest-pages-articles.xml.bz2`, join(raw, ARTICLES))
-    }
+    await downloadChanged(`${BASE}/kowiki-latest-${ARTICLES}`, join(raw, ARTICLES), days)
   },
   async *stage(raw) {
     const items = new Map<number, string>()

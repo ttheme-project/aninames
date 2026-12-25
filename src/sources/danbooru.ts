@@ -33,8 +33,6 @@ const PACE = 1000
 
 const TRIES = 4
 
-const DAYS = 7
-
 const FILES = {
   tags: 'tags.json',
   aliases: 'aliases.json',
@@ -378,15 +376,15 @@ export default {
   name: 'danbooru',
   layer: 'unlicensed',
   license: 'unstated (Danbooru API)',
-  async fetch(raw) {
+  async fetch(raw, days) {
     const meta = Bun.file(join(raw, 'meta.json'))
     const known = (await meta.exists()) ? ((await meta.json()) as Meta) : undefined
     const stale: Part[] = []
     for (const part of Object.keys(FILES) as Part[]) {
-      if (known?.threshold !== MIN_POSTS || !(await fresh(join(raw, FILES[part]), DAYS))) stale.push(part)
+      if (known?.threshold !== MIN_POSTS || !(await fresh(join(raw, FILES[part]), days))) stale.push(part)
     }
     if (stale.length === 0) {
-      console.log(`danbooru: raw files are under ${DAYS} days old; delete them to fetch again`)
+      console.log(`danbooru: raw files are under ${days} days old`)
       return
     }
     requests = 0

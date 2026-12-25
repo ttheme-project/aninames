@@ -40,6 +40,7 @@ const source: Source = {
   name: AUTHORITY,
   layer: 'unlicensed',
   license: 'MIT (written by hand in this repository)',
+  local: true,
   async fetch() {},
   *stage() {
     for (const work of readAuthority()) {

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { type Entry, type Name, type NameKind, type Namespace, type Ref, ref, type Source } from '../model.ts'
-import { download, json } from '../net.ts'
+import { download, fresh, json } from '../net.ts'
 import { hasHangul } from '../text.ts'
 
 const RELEASES = 'https://api.github.com/repos/cedya77/anime-offline-database/releases/latest'
@@ -98,7 +98,8 @@ export default {
   name: 'aod',
   layer: 'core',
   license: 'ODbL-1.0 AND DbCL-1.0',
-  async fetch(raw) {
+  async fetch(raw, days) {
+    if ((await Bun.file(join(raw, FILE)).exists()) && (await fresh(join(raw, 'release.json'), days))) return
     const token = process.env.GITHUB_TOKEN
     const release = await json<Release>(RELEASES, {
       headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
